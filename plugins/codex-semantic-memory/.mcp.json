@@ -3,7 +3,15 @@
     "logosdb": {
       "type": "stdio",
       "command": "bash",
-      "args": ["${PLUGIN_ROOT}/scripts/logosdb-mcp-wrap.sh"]
+      "args": ["${PLUGIN_ROOT}/scripts/logosdb-mcp-wrap.sh"],
+      "env_vars": [
+        "CODEX_HOME",
+        "LOGOS_MEMORY_MODE",
+        "LOGOSDB_PATH",
+        "LOGOSDB_INDEX_ROOT",
+        "LOGOSDB_MCP_BIN",
+        "LOGOSDB_TRUST_CLIENT_WORKSPACES"
+      ]
     }
   }
 }

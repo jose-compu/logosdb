@@ -2,7 +2,7 @@
 
 Local semantic memory for [Codex](https://developers.openai.com/codex). The plugin talks to [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) over stdio. Indexes and turn records stay on disk.
 
-Requires **logosdb-mcp-server 1.4.7** (LogosDB 1.7.0 search filters, batch get, and structure-aware indexing). 1.4.7 is in this repository and is not on npm until it is published. Until then, install it from the repo (see below). A global binary older than 1.4.7 is ignored.
+Requires **logosdb-mcp-server 1.4.8** (LogosDB 1.7.0 search filters, batch get, structure-aware indexing, and Codex workspace roots). A global binary older than 1.4.8 is ignored.
 
 ## What it indexes
 
@@ -20,16 +20,16 @@ Search can take `allow` and `deny` row-id lists (at most 4096) and `min_score`. 
 
 ## Prerequisites
 
-Node.js 18 or newer, `bash`, and `git` (so the wrapper can find the project root).
+Node.js 18 or newer and `bash`. The `logosdb` native addon is compiled on install, so a C++ toolchain is needed (`build-essential` on Debian/Ubuntu, Xcode Command Line Tools on macOS).
+
+Install the server once before the first Codex session:
 
 ```bash
-# from a checkout of this repository, until 1.4.7 is on npm
-npm install -g ./mcp
-logosdb-mcp-server --version   # 1.4.7
-
-# after publish
-npm install -g logosdb-mcp-server@1.4.7
+npm install -g logosdb-mcp-server@1.4.8
+logosdb-mcp-server --version   # 1.4.8
 ```
+
+Without a global install the wrapper falls back to `npx logosdb-mcp-server@1.4.8`. The first run then downloads and compiles for about 20 seconds. Codex does not wait for plugin MCP servers before the first model request, so the LogosDB tools are missing from that first turn.
 
 ## Install in Codex
 
@@ -72,7 +72,9 @@ args = ["scripts/logosdb-mcp-wrap.sh"]
 cwd = "/absolute/path/to/plugins/codex-semantic-memory"
 ```
 
-The wrapper sets `LOGOSDB_INDEX_ROOT` to the git root of the process working directory, which is what allows `logosdb_index_file` to read the project when the server is not started inside it. Set `LOGOSDB_INDEX_ROOT` yourself to override that.
+`logosdb_index_file` only reads paths inside an index root. Codex starts plugin MCP servers with the plugin folder as working directory and does not pass the project path at launch. It sends the session workspace on every tool call (`_meta["x-codex-turn-metadata"].workspaces`), and the wrapper sets `LOGOSDB_TRUST_CLIENT_WORKSPACES=1` so the server accepts that workspace as a root. Relative paths resolve against it. When the wrapper runs from inside a project (the direct registration above with `cwd` set to the project), it also sets `LOGOSDB_INDEX_ROOT` to the git root of that directory. Set `LOGOSDB_INDEX_ROOT` yourself to override.
+
+Codex passes only the environment variables listed in `.mcp.json` `env_vars` to the server: `CODEX_HOME`, `LOGOS_MEMORY_MODE`, `LOGOSDB_PATH`, `LOGOSDB_INDEX_ROOT`, `LOGOSDB_MCP_BIN`, and `LOGOSDB_TRUST_CLIENT_WORKSPACES`. Export them in the shell that starts Codex.
 
 ## Memory scope
 
@@ -80,8 +82,8 @@ The wrapper sets `LOGOSDB_INDEX_ROOT` to the git root of the process working dir
 
 | Mode | Behaviour |
 |---|---|
-| `global` | Turn records go to `codex-global`. Source files go to `codex-proj-<name>`. Search covers both. Database: `~/.codex/.logosdb`. |
-| `project` | Everything stays in `codex-proj-<name>`. Database: `<project>/.logosdb`. |
+| `global` | Turn records go to `codex-global`. Source files go to `codex-proj-<name>`. Search covers both. Database: `$CODEX_HOME/.logosdb` (default `~/.codex/.logosdb`). |
+| `project` | Everything stays in `codex-proj-<name>`. Database: `<project>/.logosdb`. Under the Codex plugin the project is not known at launch, so set `LOGOSDB_INDEX_ROOT` (or `LOGOSDB_PATH`) as well; otherwise the global database is used. |
 
 ```bash
 export LOGOS_MEMORY_MODE=project

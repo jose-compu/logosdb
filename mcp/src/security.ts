@@ -78,13 +78,45 @@ export const SKIP_DIRS = new Set([
   '.turbo',
 ]);
 
-function indexRoots(): string[] {
+function indexRoots(extraRoots: readonly string[] = []): string[] {
   const roots: string[] = [];
   const custom = process.env.LOGOSDB_INDEX_ROOT?.trim();
   if (custom) {
     roots.push(path.resolve(custom));
   }
+  for (const extra of extraRoots) {
+    roots.push(path.resolve(extra));
+  }
   roots.push(path.resolve(process.cwd()));
+  return roots;
+}
+
+/**
+ * Workspace roots announced by the MCP client in a tools/call request.
+ *
+ * Codex starts plugin MCP servers with the plugin folder as cwd and passes the
+ * session workspace only in `params._meta["x-codex-turn-metadata"].workspaces`
+ * (an object keyed by absolute workspace path). `_meta` is written by the
+ * client, not by the model, so it is safe to treat as an index root, but only
+ * when the launcher opts in with LOGOSDB_TRUST_CLIENT_WORKSPACES=1 (the Codex
+ * plugin wrapper does). Returns existing absolute directories only.
+ */
+export function clientWorkspaceRoots(meta: unknown): string[] {
+  if (process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES !== '1') return [];
+  if (meta === null || typeof meta !== 'object') return [];
+  const turn = (meta as Record<string, unknown>)['x-codex-turn-metadata'];
+  if (turn === null || typeof turn !== 'object') return [];
+  const workspaces = (turn as Record<string, unknown>).workspaces;
+  if (workspaces === null || typeof workspaces !== 'object' || Array.isArray(workspaces)) return [];
+  const roots: string[] = [];
+  for (const key of Object.keys(workspaces as Record<string, unknown>)) {
+    if (!path.isAbsolute(key) || key.includes('\0')) continue;
+    try {
+      if (fs.statSync(key).isDirectory()) roots.push(path.resolve(key));
+    } catch {
+      // ignore workspaces that do not exist on this machine
+    }
+  }
   return roots;
 }
 
@@ -98,8 +130,11 @@ function isInsideRoot(candidateReal: string, rootReal: string): boolean {
  * Resolve a user-supplied path to a real path that must stay inside
  * `process.cwd()` or `LOGOSDB_INDEX_ROOT` (if set), after symlink resolution.
  */
-export function resolveIndexablePath(userPath: string): string {
-  const resolvedInput = path.resolve(userPath);
+export function resolveIndexablePath(userPath: string, extraRoots: readonly string[] = []): string {
+  // A relative path is resolved against the client workspace when there is
+  // exactly one (Codex runs the server from the plugin folder, not the project).
+  const base = extraRoots.length === 1 ? extraRoots[0] : process.cwd();
+  const resolvedInput = path.resolve(base, userPath);
   if (!fs.existsSync(resolvedInput)) {
     throw new Error(`Path does not exist: ${userPath}`);
   }
@@ -111,7 +146,7 @@ export function resolveIndexablePath(userPath: string): string {
     throw new Error(`Cannot resolve path: ${userPath}`);
   }
 
-  for (const root of indexRoots()) {
+  for (const root of indexRoots(extraRoots)) {
     let rootReal: string;
     try {
       rootReal = fs.realpathSync.native(root);
@@ -124,7 +159,7 @@ export function resolveIndexablePath(userPath: string): string {
   }
 
   throw new Error(
-    'Path must be inside process.cwd() or LOGOSDB_INDEX_ROOT (if set). ' +
+    'Path must be inside process.cwd(), LOGOSDB_INDEX_ROOT (if set), or the client workspace. ' +
       'Paths that escape via symlinks are rejected.',
   );
 }
@@ -138,6 +173,8 @@ export interface CollectFilesOptions {
    * Default: `false` (callers in `index.ts` derive a default per-call).
    */
   respectGitignore?: boolean;
+  /** Extra index roots (client workspaces) used when looking for the Git root. */
+  extraRoots?: readonly string[];
 }
 
 export function collectFilesSafe(rootDirReal: string, options: CollectFilesOptions = {}): string[] {
@@ -146,7 +183,7 @@ export function collectFilesSafe(rootDirReal: string, options: CollectFilesOptio
 
   let gitignore: GitignoreContext | null = null;
   if (options.respectGitignore) {
-    const gitRoot = findGitRoot(rootReal, indexRoots());
+    const gitRoot = findGitRoot(rootReal, indexRoots(options.extraRoots));
     if (gitRoot !== null) {
       gitignore = buildGitignoreContext(gitRoot);
     }

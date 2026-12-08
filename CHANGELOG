@@ -1,6 +1,21 @@
 logosdb change log
 ==================
 
+1.8.1  (2026-12-08) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **#192 — SECURITY.md.** Supported versions are 1.8.x; add [Threat model for embedders](SECURITY.md#threat-model-for-embedders) for path confinement, multi-writer risk, filtered-search caps, and `max_capacity` persistence.
+  * **#193 — Guide.** [`docs/search-and-capacity.md`](docs/search-and-capacity.md) documents filter and batch limits, `SearchHit.score`, missing batch slots, and capacity with runnable Python and Node examples.
+  * No C API or on-disk format change (version macros only on the core, Python, and Node).
+  * Ships with `logosdb-mcp-server` **1.4.8** (`logosdb` ^1.8.0). `n8n-nodes-logosdb` stays **1.0.3**.
+
+1.4.8  (2026-12-08) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Codex plugin fix. Codex starts plugin MCP servers with the plugin folder as cwd, so `logosdb_index_file` rejected every project path. With `LOGOSDB_TRUST_CLIENT_WORKSPACES=1`, the server accepts the workspace Codex sends on each tool call (`_meta["x-codex-turn-metadata"].workspaces`) as an index root, and resolves relative paths against that directory only when exactly one workspace root is accepted. Off by default for other clients.
+  * Codex plugin `plugins/codex-semantic-memory` 0.3.1: marketplace `policy.authentication` is `ON_INSTALL` (Codex 0.172 rejected `NONE` and refused the whole marketplace), `.mcp.json` lists `env_vars` so `CODEX_HOME`, `LOGOS_MEMORY_MODE`, `LOGOSDB_PATH`, and `LOGOSDB_INDEX_ROOT` reach the server, the global store follows `CODEX_HOME`, and the wrapper pins 1.4.8.
+  * Depend on `logosdb` **^1.8.0**.
+
 1.8.0  (2026-11-27) — core / PyPI / npm `logosdb`
 -------------------------------------------------
 

@@ -78,9 +78,21 @@ if (!arg.endsWith('/scripts/logosdb-mcp-wrap.sh')) {
   fail('mcp.json args must launch scripts/logosdb-mcp-wrap.sh');
 }
 
+// Agent Plugins mcp.json allows only type/command/args/env/cwd on a stdio
+// server. Codex drops the whole server when another key is present.
+const PORTABLE_STDIO_KEYS = new Set(['type', 'command', 'args', 'env', 'cwd']);
+for (const key of Object.keys(server ?? {})) {
+  if (!PORTABLE_STDIO_KEYS.has(key)) fail(`mcp.json logosdb has non-portable key "${key}"`);
+}
+
 const compat = readJson('.mcp.json');
-if (compat?.mcpServers?.logosdb?.command !== 'bash') fail('.mcp.json command');
-if (compat?.mcpServers?.logosdb?.type !== 'stdio') fail('.mcp.json type');
+const compatServer = compat?.mcpServers?.logosdb;
+if (compatServer?.command !== 'bash') fail('.mcp.json command');
+if (compatServer?.type !== 'stdio') fail('.mcp.json type');
+// Codex passes only listed variables to plugin MCP servers.
+for (const name of ['CODEX_HOME', 'LOGOS_MEMORY_MODE', 'LOGOSDB_PATH', 'LOGOSDB_INDEX_ROOT']) {
+  if (!(compatServer?.env_vars ?? []).includes(name)) fail(`.mcp.json env_vars must include ${name}`);
+}
 
 const overlay = readJson('.codex-plugin/plugin.json');
 if (overlay) {
@@ -98,8 +110,17 @@ else {
   if (market.name !== 'logosdb') fail('marketplace name');
   const entry = (market.plugins ?? []).find((p) => p.name === 'codex-semantic-memory');
   if (!entry) fail('marketplace missing codex-semantic-memory');
-  else if (entry.source?.path !== './plugins/codex-semantic-memory') {
-    fail('marketplace source.path');
+  else {
+    if (entry.source?.path !== './plugins/codex-semantic-memory') fail('marketplace source.path');
+    // Codex rejects the whole marketplace file on any other value.
+    if (!['NOT_AVAILABLE', 'AVAILABLE', 'INSTALLED_BY_DEFAULT'].includes(entry.policy?.installation)) {
+      fail(`marketplace policy.installation ${JSON.stringify(entry.policy?.installation)}`);
+    }
+    if (!['ON_INSTALL', 'ON_USE'].includes(entry.policy?.authentication)) {
+      fail(
+        `marketplace policy.authentication must be ON_INSTALL or ON_USE (got ${JSON.stringify(entry.policy?.authentication)})`,
+      );
+    }
   }
 }
 
@@ -130,6 +151,9 @@ if (!pin || pin[1] !== pkg.version) {
   fail(`wrapper pin ${pin?.[1]} != mcp/package.json ${pkg.version}`);
 }
 if (!wrap.includes('LOGOSDB_INDEX_ROOT')) fail('wrapper must set LOGOSDB_INDEX_ROOT');
+if (!wrap.includes('LOGOSDB_TRUST_CLIENT_WORKSPACES')) {
+  fail('wrapper must set LOGOSDB_TRUST_CLIENT_WORKSPACES (Codex runs the server from the plugin folder)');
+}
 try {
   execFileSync('bash', ['-n', wrapPath], { stdio: 'pipe' });
 } catch (err) {

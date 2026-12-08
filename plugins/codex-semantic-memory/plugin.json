@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-semantic-memory",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local semantic memory for Codex. Indexes the project with LogosDB structure-aware chunking, recalls relevant context, and stores turn records on disk.",
   "author": {
     "name": "Jose Ignacio",
@@ -17,7 +17,7 @@
       "interface": {
         "displayName": "LogosDB Memory",
         "shortDescription": "Local semantic memory",
-        "longDescription": "Indexes a project with LogosDB and recalls it in later Codex sessions. Code is split on function and class boundaries, Markdown on headings, and prose on paragraphs. Data stays on disk. Requires Node.js and logosdb-mcp-server 1.4.7.",
+        "longDescription": "Indexes a project with LogosDB and recalls it in later Codex sessions. Code is split on function and class boundaries, Markdown on headings, and prose on paragraphs. Data stays on disk. Requires Node.js and logosdb-mcp-server 1.4.8.",
         "developerName": "Jose Ignacio",
         "category": "Productivity",
         "capabilities": ["Index project", "Recall memory"],
