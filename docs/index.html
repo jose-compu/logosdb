@@ -33,7 +33,7 @@
       <div class="container hero-grid">
         <div>
           <p class="section-label">Semantic memory</p>
-          <p class="version-badge">1.8.0</p>
+          <p class="version-badge">1.8.1</p>
           <h1>
             <span class="word-cyan">Semantic.</span>
             <span class="word-blue">Fast.</span>
@@ -144,9 +144,9 @@
       <div class="container">
         <span class="section-label">Features</span>
         <!-- RELEASE_HEADLINE_START -->
-<h2>1.8.0 — Auto-growing HNSW capacity</h2>
+<h2>1.8.1 — Codex workspace index root</h2>
         <p class="section-intro">
-          max_elements is initial HNSW capacity; the index doubles via resizeIndex under the DB mutex, with optional max_capacity. Python GIL release, Node Float32Array and async search, skip_empty_ts on ts-range search.
+          MCP accepts Codex session workspaces as an index root when LOGOSDB_TRUST_CLIENT_WORKSPACES=1; Codex plugin 0.3.1; SECURITY.md supported versions and embedder threat model; docs/search-and-capacity.md. On-disk format unchanged.
         </p>
 
         <table class="pkg-table" aria-label="Published package versions">
@@ -154,35 +154,35 @@
             <tr><th>Package</th><th>Version</th><th>Registry</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>logosdb</code></td><td><strong>1.8.0</strong></td><td>PyPI, npm</td></tr>
-            <tr><td><code>logosdb-mcp-server</code></td><td><strong>1.4.7</strong></td><td>npm (<code>^1.8.0</code>)</td></tr>
+            <tr><td><code>logosdb</code></td><td><strong>1.8.1</strong></td><td>PyPI, npm</td></tr>
+            <tr><td><code>logosdb-mcp-server</code></td><td><strong>1.4.8</strong></td><td>npm (<code>^1.8.0</code>)</td></tr>
             <tr><td><code>n8n-nodes-logosdb</code></td><td>1.0.3</td><td>npm (unchanged)</td></tr>
           </tbody>
         </table>
 
-        <a class="release-banner" href="https://github.com/jose-compu/logosdb/releases/tag/v1.8.0" target="_blank" rel="noopener">
-          <img src="https://github.com/jose-compu/logosdb/releases/download/v1.8.0/linkedin-v1.8.0.png" alt="LogosDB 1.8.0 release" width="1200" height="675" loading="lazy" />
+        <a class="release-banner" href="https://github.com/jose-compu/logosdb/releases/tag/v1.8.1" target="_blank" rel="noopener">
+          <img src="https://github.com/jose-compu/logosdb/releases/download/v1.8.1/linkedin-v1.8.1.png" alt="LogosDB 1.8.1 release" width="1200" height="675" loading="lazy" />
         </a>
         <!-- RELEASE_HEADLINE_END -->
 
         <div class="flyer-grid">
           <article class="flyer-box cyan">
-            <h3>allow / deny</h3>
-            <p style="color: var(--muted); font-size: 0.9rem; margin: 0;">Search this vector DB inside an id set, or drop ids you have already seen.</p>
+            <h3>Codex workspace</h3>
+            <p style="color: var(--muted); font-size: 0.9rem; margin: 0;">This vector DB can index the Codex project folder, not only the plugin folder.</p>
           </article>
           <article class="flyer-box purple">
-            <h3>search_batch</h3>
-            <p style="color: var(--muted); font-size: 0.9rem; margin: 0;">Many queries in one call. Each row comes back as ids and scores.</p>
+            <h3>id filters</h3>
+            <p style="color: var(--muted); font-size: 0.9rem; margin: 0;">Search this vector DB with an allow list or a deny list, and drop weak hits.</p>
           </article>
           <article class="flyer-box blue">
-            <h3>min_score, get_many</h3>
-            <p style="color: var(--muted); font-size: 0.9rem; margin: 0;">Drop weak hits, then load those embeddings from the vector DB together.</p>
+            <h3>batch search</h3>
+            <p style="color: var(--muted); font-size: 0.9rem; margin: 0;">Send many queries to this vector DB in one call. Missing hits come back empty.</p>
           </article>
         </div>
 
         <div class="feature-grid" style="margin-top: 1.5rem;">
           <article class="feature-card cyan">
-            <h3>Node API (<code>logosdb@1.7.0</code>)</h3>
+            <h3>Node API (<code>logosdb@1.8.1</code>)</h3>
             <p>
               <code>search(vec, {{ allow, deny, minScore }})</code>,
               <code>searchBatch(queries, k)</code>, and <code>getMany(ids)</code> on the embedded vector DB.
@@ -209,7 +209,7 @@
           </article>
           <article class="feature-card purple">
             <h3>MCP &amp; n8n</h3>
-            <p><code>logosdb-mcp-server@1.4.7</code> depends on <code>logosdb@^1.7.0</code>. <code>n8n-nodes-logosdb@1.0.3</code> unchanged.</p>
+            <p><code>logosdb-mcp-server@1.4.8</code> depends on <code>logosdb@^1.8.0</code>. <code>n8n-nodes-logosdb@1.0.3</code> unchanged.</p>
           </article>
         </div>
       </div>
@@ -229,7 +229,7 @@
             <div class="badge-icon">🧩</div>
             <div>
               <h3>MCP server — Claude Code</h3>
-              <p><code>logosdb-mcp-server@1.4.7</code> indexes files, persists knowledge across sessions, and runs semantic search over stdio. Local Transformers.js embeddings by default. Launch with <code>npx -y logosdb-mcp-server --path ./.logosdb</code>.</p>
+              <p><code>logosdb-mcp-server@1.4.8</code> indexes files, persists knowledge across sessions, and runs semantic search over stdio. Local Transformers.js embeddings by default. Launch with <code>npx -y logosdb-mcp-server --path ./.logosdb</code>.</p>
             </div>
           </article>
           <article class="integration-card">
@@ -342,7 +342,7 @@ db.close();</code></pre>
         <a href="https://www.npmjs.com/package/logosdb-mcp-server">MCP server</a>
         <a href="https://github.com/jose-compu/logosdb/blob/main/LICENSE">MIT License</a>
       </div>
-      <p class="footer-copy">LogosDB 1.8.0 · MCP 1.4.7 · n8n 1.0.3 · Jose (<a href="https://github.com/jose-compu">@jose-compu</a>)</p>
+      <p class="footer-copy">LogosDB 1.8.1 · MCP 1.4.8 · n8n 1.0.3 · Jose (<a href="https://github.com/jose-compu">@jose-compu</a>)</p>
     </div>
   </footer>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
