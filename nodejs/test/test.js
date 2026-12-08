@@ -67,7 +67,7 @@ describe('LogosDB Node.js', function() {
     it('should export version', () => {
       assert.strictEqual(typeof VERSION, 'string');
       assert.ok(VERSION.match(/^\d+\.\d+\.\d+/));
-      assert.strictEqual(VERSION, '1.8.0');
+      assert.strictEqual(VERSION, '1.8.1');
     });
   });
 

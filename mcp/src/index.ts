@@ -41,6 +41,7 @@ import {
 import {
   clampChunkSize,
   clampTopK,
+  clientWorkspaceRoots,
   collectFilesSafe,
   readFileBoundedUtf8,
   resolveIndexablePath,
@@ -400,6 +401,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
+  const workspaceRoots = clientWorkspaceRoots(request.params._meta);
 
   try {
     switch (name) {
@@ -464,10 +466,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         // Namespace quota: store.list() (readdirSync) is only paid when the limit is set
         if (quotaCfg.maxNamespaces > 0) checkNsQuota(store.list(), namespace, quotaCfg);
 
-        const absPath = resolveIndexablePath(inputPath);
+        const absPath = resolveIndexablePath(inputPath, workspaceRoots);
         const stat = fs.statSync(absPath);
         const filesToIndex = stat.isDirectory()
-          ? collectFilesSafe(absPath, { respectGitignore })
+          ? collectFilesSafe(absPath, { respectGitignore, extraRoots: workspaceRoots })
           : [absPath];
 
         if (filesToIndex.length === 0) {

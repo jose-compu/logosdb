@@ -210,6 +210,7 @@ LogosDB's mmap approach provides the lowest query RAM footprint for large datase
 
 ## See Also
 
+- [Search filters, batch search, and capacity](search-and-capacity.md) - id filters, batch padding, and `max_capacity`
 - [RAG On-Premises Guide](rag-on-prem.md) - Memory-efficient deployment patterns
 - [HNSW Parameters](https://github.com/nmslib/hnswlib/blob/master/ALGO_PARAMS.md) - Tuning M and ef_construction
 - `python -m logosdb.sizing --help` - CLI calculator

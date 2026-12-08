@@ -1,0 +1,29 @@
+{
+  "core_version": "1.8.1",
+  "mcp_version": "1.4.8",
+  "n8n_version": "1.0.3",
+  "date": "2026-12-08",
+  "prev_tag": "v1.8.0",
+  "release_kind": "Patch",
+  "title": "Codex workspace index root",
+  "change_summary": "MCP accepts Codex session workspaces as an index root when LOGOSDB_TRUST_CLIENT_WORKSPACES=1; Codex plugin 0.3.1; SECURITY.md supported versions and embedder threat model; docs/search-and-capacity.md. On-disk format unchanged.",
+  "bindings_note": "Version macros only on the C core, Python, and Node. On-disk format unchanged. logosdb-mcp-server 1.4.8 depends on logosdb ^1.8.0.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "Codex can index the open project. Docs cover filters and capacity.",
+  "highlights": [
+    {
+      "name": "Codex workspace",
+      "desc": "This vector DB can index the Codex project folder, not only the plugin folder."
+    },
+    {
+      "name": "id filters",
+      "desc": "Search this vector DB with an allow list or a deny list, and drop weak hits."
+    },
+    {
+      "name": "batch search",
+      "desc": "Send many queries to this vector DB in one call. Missing hits come back empty."
+    }
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}

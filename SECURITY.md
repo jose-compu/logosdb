@@ -2,13 +2,12 @@
 
 ## Supported Versions
 
-We release security updates for the latest minor version series. Please keep your LogosDB installation up to date.
+We release security fixes for the latest minor of 1.x.
 
 | Version | Supported          |
 |---------| ------------------ |
-| 1.0.x   | :white_check_mark: |
-| 0.12.x  | :white_check_mark: (security fixes only until EOL) |
-| < 0.12  | :x:                |
+| 1.8.x   | :white_check_mark: |
+| < 1.8   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -43,6 +42,13 @@ Security issues include but are not limited to:
 - Feature requests (use [Issues](https://github.com/jose-compu/logosdb/issues) instead)
 - Performance issues (unless they constitute DoS)
 
+## Threat model for embedders
+
+1. `logosdb_open`, `export_ndjson`, `import_ndjson`, and `compact` are trusted. They are not confined to a directory. Only the MCP server confines `logosdb_index_file` (`process.cwd()`, `LOGOSDB_INDEX_ROOT`, and `LOGOSDB_TRUST_CLIENT_WORKSPACES`).
+2. There is no inter-process lock. Two writers on one directory can corrupt the WAL and the index. Optional exclusive `flock` is [#168](https://github.com/jose-compu/logosdb/issues/168).
+3. `logosdb_search_filtered` and `logosdb_search_batch` reject `k` above `LOGOSDB_FILTER_MAX_K` (4096). `logosdb_search_batch` rejects `n` above `LOGOSDB_SEARCH_BATCH_MAX_N` (65536). `logosdb_search` and `logosdb_search_ts_range` stay uncapped until [#172](https://github.com/jose-compu/logosdb/issues/172). Caps on `candidate_k` and `ef_search` are [#166](https://github.com/jose-compu/logosdb/issues/166).
+4. `max_capacity` is not stored. A process that reopens without passing it gets no cap. `logosdb_index_capacity` reports the grown slot count.
+
 ## Best Practices for Users
 
 - Keep LogosDB updated to the latest version
@@ -53,7 +59,11 @@ Security issues include but are not limited to:
 ### MCP server (`logosdb-mcp-server`)
 
 - **`logosdb_index_file`** only indexes paths under **`process.cwd()`** (or **`LOGOSDB_INDEX_ROOT`**
-  if you set it to an absolute directory). Symlink tricks that leave those roots are rejected.
+  if you set it to an absolute directory), and when **`LOGOSDB_TRUST_CLIENT_WORKSPACES=1`**, absolute
+  directories from the client's `_meta["x-codex-turn-metadata"].workspaces` that exist on this machine.
+  The client is trusted to name them. Relative paths resolve against that directory only when exactly
+  one such root is accepted; otherwise they use `process.cwd()`. Symlinks that leave those roots are
+  rejected after `realpath`.
 - **Sizes**: indexed text and search queries are capped; per-file read size is capped (see
   `mcp/src/security.ts`). Tune `LOGOSDB_CHUNK_SIZE` within the documented clamp range.
 - **Incremental file index** (`logosdb_index_file` with `incremental: true`): persists file path,

@@ -8,13 +8,13 @@
     "url": "https://github.com/jose-compu/logosdb",
     "source": "github"
   },
-  "version": "1.4.7",
+  "version": "1.4.8",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "logosdb-mcp-server",
-      "version": "1.4.7",
+      "version": "1.4.8",
       "transport": {
         "type": "stdio"
       },

@@ -1,34 +1,55 @@
 #!/usr/bin/env bash
-# Launch logosdb-mcp-server 1.4.7+ with LOGOSDB_PATH and LOGOSDB_INDEX_ROOT.
+# Launch logosdb-mcp-server 1.4.8+ with LOGOSDB_PATH and LOGOSDB_INDEX_ROOT.
 #
 # LOGOS_MEMORY_MODE (default: global)
-#   global   — database at ~/.codex/.logosdb
+#   global   — database at ${CODEX_HOME:-~/.codex}/.logosdb
 #   project  — database at <project>/.logosdb
 #
-# Indexing is confined to LOGOSDB_INDEX_ROOT. When that variable is unset,
-# the wrapper sets it to the git root of the current directory, or to the
-# current directory when there is no git root. Codex should start this
-# process with the session directory as cwd (do not set plugin cwd).
+# Codex starts plugin MCP servers with the plugin folder as cwd and passes only
+# variables listed in .mcp.json env_vars. The project directory is not known at
+# launch. It arrives on every tool call in _meta["x-codex-turn-metadata"]
+# .workspaces, which logosdb-mcp-server >= 1.4.8 accepts as an index root when
+# LOGOSDB_TRUST_CLIENT_WORKSPACES=1.
+#
+# When the wrapper is started from inside a project (direct [mcp_servers]
+# registration with the project as cwd), LOGOSDB_INDEX_ROOT is the git root of
+# the cwd, or the cwd when there is no git root. Set LOGOSDB_INDEX_ROOT to
+# override either case.
 
 set -euo pipefail
 
-PIN="1.4.7"
+PIN="1.4.8"
 
-if [ -z "${LOGOSDB_INDEX_ROOT:-}" ]; then
+export LOGOSDB_TRUST_CLIENT_WORKSPACES="${LOGOSDB_TRUST_CLIENT_WORKSPACES:-1}"
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+plugin_dir="$(cd "${script_dir}/.." && pwd -P)"
+here="$(pwd -P)"
+
+# True when the cwd is the plugin folder itself (how Codex launches plugins).
+launched_from_plugin=0
+case "${here}/" in
+  "${plugin_dir}/"*) launched_from_plugin=1 ;;
+esac
+
+if [ -z "${LOGOSDB_INDEX_ROOT:-}" ] && [ "$launched_from_plugin" = "0" ]; then
   if git rev-parse --show-toplevel >/dev/null 2>&1; then
     LOGOSDB_INDEX_ROOT="$(git rev-parse --show-toplevel)"
   else
-    LOGOSDB_INDEX_ROOT="${PWD}"
+    LOGOSDB_INDEX_ROOT="${here}"
   fi
   export LOGOSDB_INDEX_ROOT
 fi
 
 if [ -z "${LOGOSDB_PATH:-}" ]; then
   MODE="${LOGOS_MEMORY_MODE:-global}"
-  if [ "$MODE" = "project" ]; then
+  if [ "$MODE" = "project" ] && [ -n "${LOGOSDB_INDEX_ROOT:-}" ]; then
     export LOGOSDB_PATH="${LOGOSDB_INDEX_ROOT}/.logosdb"
   else
-    export LOGOSDB_PATH="${HOME}/.codex/.logosdb"
+    if [ "$MODE" = "project" ]; then
+      echo "[logosdb-wrap] LOGOS_MEMORY_MODE=project needs LOGOSDB_INDEX_ROOT or LOGOSDB_PATH under Codex; using the global store" >&2
+    fi
+    export LOGOSDB_PATH="${CODEX_HOME:-${HOME}/.codex}/.logosdb"
   fi
 fi
 
