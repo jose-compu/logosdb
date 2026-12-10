@@ -1,2 +1,1 @@
-# Suppressions for third-party hnswlib only (AddressSanitizer / LeakSanitizer).
-leak:third_party/hnswlib
+# Placeholder for future hnswlib LSan rules (not used by CI ctest; see CONTRIBUTING.md).

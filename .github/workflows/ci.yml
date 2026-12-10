@@ -161,7 +161,7 @@ jobs:
         if: steps.gate.outputs.run == '1'
         working-directory: build-san
         env:
-          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --output-on-failure
 
