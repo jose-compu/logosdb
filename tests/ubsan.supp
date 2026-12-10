@@ -1,2 +1,2 @@
-# UndefinedBehaviorSanitizer: third_party/hnswlib only (Clang matches substrings in report paths).
-third_party/hnswlib/hnswlib/hnswalg.h
+# UBSan: vendored hnswlib misaligned stores (substring matches CI report paths).
+alignment:third_party/hnswlib/hnswlib/hnswalg.h

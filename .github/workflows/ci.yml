@@ -169,7 +169,8 @@ jobs:
       - name: Python tests (sanitized extension)
         if: steps.gate.outputs.run == '1'
         env:
-          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
           PYTHONPATH: ${{ github.workspace }}/python:${{ github.workspace }}/build-san
         run: |

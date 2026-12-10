@@ -1,2 +1,2 @@
-# LeakSanitizer (third_party/hnswlib only). LSan matches substring after leak:
-leak:third_party/hnswlib
+# LSan: vendored hnswlib only (substring matches leak stacks under third_party/hnswlib).
+leak:hnswlib
