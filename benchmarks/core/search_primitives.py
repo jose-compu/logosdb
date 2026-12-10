@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import statistics
@@ -15,12 +16,16 @@ import logosdb
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "benchmarks/core/results/search_primitives.json"
+FILTER_OUT = ROOT / "benchmarks/core/results/filter_bitmap.json"
 
 N = 10_000
 DIM = 128
 SEED = 42
 N_QUERY = 100
 K = 10
+
+FILTER_N = 100_000
+FILTER_TOMBSTONE_FRAC = 0.01
 
 
 def l2_normalize(m: np.ndarray) -> np.ndarray:
@@ -36,7 +41,111 @@ def brute_topk(db_vecs: np.ndarray, query: np.ndarray, k: int) -> tuple[np.ndarr
     return idx.astype(np.uint64), scores[idx].astype(np.float32)
 
 
+def recall_at_k(hits, gt_ids: np.ndarray, k: int) -> float:
+    got = {h.id for h in hits}
+    return len(got & set(int(x) for x in gt_ids)) / k
+
+
+def run_filter_bitmap_benchmark() -> None:
+    rng = random.Random(SEED)
+    np.random.seed(SEED)
+    vecs = l2_normalize(np.random.randn(FILTER_N, DIM).astype(np.float32))
+    path = ROOT / "benchmarks/core/.tmp_filter_bitmap_db"
+    if path.exists():
+        import shutil
+
+        shutil.rmtree(path)
+    db = logosdb.DB(str(path), dim=DIM, max_elements=FILTER_N, ef_search=64)
+    db.put_batch(vecs)
+    live = list(range(FILTER_N))
+    n_del = int(FILTER_N * FILTER_TOMBSTONE_FRAC)
+    for idx in rng.sample(range(FILTER_N), n_del):
+        db.delete(idx)
+        live.remove(idx)
+    live_arr = np.array(live, dtype=np.uint64)
+    vecs_live = vecs[live_arr]
+    queries = l2_normalize(np.random.randn(N_QUERY, DIM).astype(np.float32))
+
+    allow_100 = np.array(rng.sample(live, 100), dtype=np.uint64)
+    allow_10k = np.array(rng.sample(live, 10_000), dtype=np.uint64)
+    deny_10k = np.array(rng.sample(live, 10_000), dtype=np.uint64)
+
+    def bench_case(label: str, allow=None, deny=None) -> dict:
+        lat: list[float] = []
+        rec = 0.0
+        for qi in range(N_QUERY):
+            t0 = time.perf_counter()
+            db.search(queries[qi], K, allow=allow, deny=deny)
+            lat.append(time.perf_counter() - t0)
+            if allow is not None:
+                gt_ids, _ = brute_topk(vecs[np.asarray(allow, dtype=int)], queries[qi], K)
+            else:
+                gt_ids, _ = brute_topk(vecs_live, queries[qi], K)
+            hits = db.search(queries[qi], K, allow=allow, deny=deny)
+            rec += recall_at_k(hits, gt_ids, K)
+        rec /= N_QUERY
+        lat_sorted = sorted(lat)
+        p95_i = min(int(0.95 * len(lat_sorted)), len(lat_sorted) - 1)
+        kw = {}
+        if allow is not None:
+            kw["allow"] = allow
+        if deny is not None:
+            kw["deny"] = deny
+        t_batch = time.perf_counter()
+        db.search_batch(queries, k=K, **kw)
+        batch_s = time.perf_counter() - t_batch
+        t_serial = time.perf_counter()
+        for qi in range(N_QUERY):
+            db.search(queries[qi], K, **kw)
+        serial_s = time.perf_counter() - t_serial
+        return {
+            "label": label,
+            "search_batch_s": batch_s,
+            "search_serial_100_s": serial_s,
+            "search_latency_s": {"p50": statistics.median(lat), "p95": lat_sorted[p95_i]},
+            "recall_at_10_mean": rec,
+        }
+
+    cases = [
+        bench_case("no_filter"),
+        bench_case("allow_100", allow=allow_100),
+        bench_case("allow_10000", allow=allow_10k),
+        bench_case("deny_10000", deny=deny_10k),
+    ]
+    FILTER_OUT.parent.mkdir(parents=True, exist_ok=True)
+    FILTER_OUT.write_text(
+        json.dumps(
+            {
+                "fixture": {
+                    "n_vectors": FILTER_N,
+                    "dim": DIM,
+                    "n_queries": N_QUERY,
+                    "seed": SEED,
+                    "tombstone_frac": FILTER_TOMBSTONE_FRAC,
+                    "k": K,
+                },
+                "cases": cases,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"Wrote {FILTER_OUT}")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--filter-bitmap",
+        action="store_true",
+        help="Run 100k-vector filtered search benchmark to filter_bitmap.json",
+    )
+    args = parser.parse_args()
+    if args.filter_bitmap:
+        run_filter_bitmap_benchmark()
+        return
+
     rng = random.Random(SEED)
     np.random.seed(SEED)
     vecs = l2_normalize(np.random.randn(N, DIM).astype(np.float32))
@@ -72,7 +181,6 @@ def main() -> None:
             rec.append(len(got & set(int(x) for x in gt_ids)) / min(K, len(allow)))
         return {"recall_at_k_mean": float(np.mean(rec)) if rec else 0.0}
 
-    flat_q = queries[:100].reshape(-1)
     t0 = time.perf_counter()
     ids_b, scores_b = db.search_batch(queries[:100], k=K)
     batch_s = time.perf_counter() - t0
@@ -83,7 +191,7 @@ def main() -> None:
 
     sample_ids = np.arange(100, dtype=np.uint64)
     t2 = time.perf_counter()
-    gm = db.get_many(sample_ids)
+    db.get_many(sample_ids)
     gm_s = time.perf_counter() - t2
     t3 = time.perf_counter()
     for i in sample_ids:

@@ -1,0 +1,52 @@
+{
+  "fixture": {
+    "n_vectors": 100000,
+    "dim": 128,
+    "n_queries": 100,
+    "seed": 42,
+    "tombstone_frac": 0.01,
+    "k": 10
+  },
+  "cases": [
+    {
+      "label": "no_filter",
+      "search_batch_s": 0.0191417709999655,
+      "search_serial_100_s": 0.011545534000049429,
+      "search_latency_s": {
+        "p50": 0.0003151424999714436,
+        "p95": 0.0004392700000153127
+      },
+      "recall_at_10_mean": 0.0
+    },
+    {
+      "label": "allow_100",
+      "search_batch_s": 0.0032710700000393444,
+      "search_serial_100_s": 0.0035184760000106508,
+      "search_latency_s": {
+        "p50": 3.749750001702523e-05,
+        "p95": 4.168200001686273e-05
+      },
+      "recall_at_10_mean": 0.0
+    },
+    {
+      "label": "allow_10000",
+      "search_batch_s": 0.47723006600000417,
+      "search_serial_100_s": 0.4904463050000345,
+      "search_latency_s": {
+        "p50": 0.0047415950000129214,
+        "p95": 0.0051238369999850875
+      },
+      "recall_at_10_mean": 0.001
+    },
+    {
+      "label": "deny_10000",
+      "search_batch_s": 0.020420616000023983,
+      "search_serial_100_s": 0.2318737760000431,
+      "search_latency_s": {
+        "p50": 0.002388709000001654,
+        "p95": 0.0025150579999717593
+      },
+      "recall_at_10_mean": 0.0
+    }
+  ]
+}
