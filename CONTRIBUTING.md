@@ -24,10 +24,10 @@ cmake -S . -B build-san -G Ninja \
   -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=OFF \
   -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
 cmake --build build-san --parallel
-(cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 LSAN_OPTIONS=halt_on_error=1:suppressions=../tests/lsan.supp UBSAN_OPTIONS=halt_on_error=1:suppressions=../tests/ubsan.supp ctest --output-on-failure)
+(cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1:suppressions=../tests/asan.supp LSAN_OPTIONS=halt_on_error=1:suppressions=../tests/lsan.supp UBSAN_OPTIONS=halt_on_error=1:suppressions=../tests/ubsan.supp ctest --output-on-failure)
 ```
 
-CI runs `ctest` with `detect_leaks=1` and `tests/lsan.supp` (`leak:hnswlib` only). `src/hnsw_index.cpp` is built with `-fno-sanitize=alignment` so vendored hnswlib misaligned stores are not reported as UBSan faults. Python sanitized tests use the same leak settings.
+CI runs `ctest` with `detect_leaks=1`, `tests/asan.supp` (`src:third_party/hnswlib`), and `tests/lsan.supp` (`leak:hnswlib`). `src/hnsw_index.cpp` uses `-fno-sanitize=alignment` for vendored misaligned stores. Python sanitized tests use the same options.
 
 ### Building
 

@@ -1,0 +1,2 @@
+# AddressSanitizer: vendored hnswlib only (substring-matches stack/source paths).
+src:third_party/hnswlib
