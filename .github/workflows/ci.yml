@@ -150,7 +150,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -Dpybind11_DIR="$pybind11_DIR" \
             -DLOGOSDB_SANITIZE=address,undefined \
-            -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=OFF \
+            -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=ON \
             -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
 
       - name: Build
