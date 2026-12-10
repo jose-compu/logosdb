@@ -38,7 +38,9 @@ When a batch row has fewer than `k` hits (for example after `min_score` filterin
 
 ## Runnable examples
 
-Python (`compact` lives on `logosdb._core`, same as the C binding):
+`compact` is exported from `logosdb` (`from logosdb import compact`). `logosdb._core.compact` remains the same function.
+
+Python:
 
 ```bash
 python examples/search_and_capacity.py
