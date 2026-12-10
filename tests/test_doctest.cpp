@@ -2277,6 +2277,65 @@ TEST_SUITE("search_primitives")
         std::filesystem::remove_all(path);
     }
 
+    TEST_CASE("search_batch matches N search_filtered calls")
+    {
+        std::string path = tmp_path("logosdb_test_batch_multi_filter");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim});
+        std::vector<std::vector<float>> vecs;
+        for (int i = 0; i < 12; ++i)
+        {
+            vecs.push_back(unit_vec(dim, 7350 + i));
+            db.put(vecs.back());
+        }
+        const uint64_t deleted_id = 3;
+        db.del(deleted_id);
+        std::vector<float> flat;
+        for (int qi = 0; qi < 4; ++qi)
+            flat.insert(flat.end(),
+                        vecs[static_cast<size_t>(qi)].begin(),
+                        vecs[static_cast<size_t>(qi)].end());
+
+        auto run_case = [&](const char* name,
+                            const std::vector<uint64_t>& allow,
+                            const std::vector<uint64_t>& deny)
+        {
+            INFO(name);
+            logosdb_id_filter_t f = make_filter();
+            f.allow = allow.empty() ? nullptr : const_cast<uint64_t*>(allow.data());
+            f.n_allow = allow.size();
+            f.deny = deny.empty() ? nullptr : const_cast<uint64_t*>(deny.data());
+            f.n_deny = deny.size();
+            auto batch = db.search_batch(flat, 4, 3, f);
+            for (int qi = 0; qi < 4; ++qi)
+            {
+                auto one = db.search_filtered(vecs[static_cast<size_t>(qi)], 3, f);
+                for (int k = 0; k < 3; ++k)
+                {
+                    uint64_t bid = batch.ids[static_cast<size_t>(qi) * 3 + static_cast<size_t>(k)];
+                    float bs = batch.scores[static_cast<size_t>(qi) * 3 + static_cast<size_t>(k)];
+                    if (k < (int)one.size())
+                    {
+                        CHECK(bid == one[static_cast<size_t>(k)].id);
+                        CHECK(bs == doctest::Approx(one[static_cast<size_t>(k)].score));
+                    }
+                    else
+                    {
+                        CHECK(bid == UINT64_MAX);
+                        CHECK(std::isnan(bs));
+                    }
+                }
+            }
+        };
+
+        run_case("allow-only", {0, 1, 2, 4, 5}, {});
+        run_case("deny-only", {}, {0, 1});
+        run_case("allow+deny", {0, 1, 2, 4, 5}, {1});
+        run_case("allow with tombstone", {deleted_id, 0, 1, 2}, {});
+        std::filesystem::remove_all(path);
+    }
+
     TEST_CASE("search_batch matches search_filtered and pads")
     {
         std::string path = tmp_path("logosdb_test_batch");

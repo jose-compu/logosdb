@@ -44,3 +44,27 @@ def test_get_many(db):
     assert many.shape == (3, 8)
     one = d.get(1)
     assert np.allclose(many[1], one.embedding, atol=1e-4)
+
+
+def test_search_batch_matches_search_allow_tombstone(tmp_path):
+    path = tmp_path / "batch_tomb"
+    d = logosdb.DB(str(path), dim=8, ef_search=32)
+    vecs = []
+    for i in range(8):
+        v = np.random.randn(8).astype(np.float32)
+        v /= np.linalg.norm(v)
+        vecs.append(v)
+        d.put(v)
+    d.delete(2)
+    allow = np.array([0, 1, 2, 3, 4], dtype=np.uint64)
+    q = np.stack(vecs[:3], axis=0)
+    batch_ids, batch_scores = d.search_batch(q, k=4, allow=allow)
+    for qi in range(3):
+        hits = d.search(vecs[qi], top_k=4, allow=allow)
+        for k in range(4):
+            if k < len(hits):
+                assert batch_ids[qi, k] == hits[k].id
+                assert batch_scores[qi, k] == pytest.approx(hits[k].score)
+            else:
+                assert batch_ids[qi, k] == np.iinfo(np.uint64).max
+                assert math.isnan(batch_scores[qi, k])
