@@ -1,0 +1,2 @@
+# LSan: vendored hnswlib only (substring matches leak stacks under third_party/hnswlib).
+leak:hnswlib

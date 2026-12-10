@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-latest]
         build_type: [Debug, Release]
 
     steps:
@@ -82,7 +82,7 @@ jobs:
   # libFuzzer smoke (short run)
   fuzz-smoke-jsonl:
     name: Fuzz smoke (JSONL parse harness)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -110,10 +110,80 @@ jobs:
         working-directory: build-fuzz
         run: ./logosdb-fuzz-jsonl -max_total_time=20 -print_final_stats=1
 
+  sanitize:
+    name: sanitize
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Decide whether to run
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "run=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "${base}"...HEAD | grep -qE '^(src/|include/|tests/|python/src/|CMakeLists.txt|\.github/workflows/ci\.yml)'; then
+            echo "run=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install toolchain
+        if: steps.gate.outputs.run == '1'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build clang build-essential python3-pip python3-dev
+          python3 -m pip install pybind11 pytest numpy
+
+      - name: Configure (ASan + UBSan)
+        if: steps.gate.outputs.run == '1'
+        run: |
+          pybind11_DIR=$(python3 -m pybind11 --cmakedir)
+          cmake -S . -B build-san -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -Dpybind11_DIR="$pybind11_DIR" \
+            -DLOGOSDB_SANITIZE=address,undefined \
+            -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=ON \
+            -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
+
+      - name: Build
+        if: steps.gate.outputs.run == '1'
+        run: cmake --build build-san --parallel
+
+      - name: CTest (sanitized)
+        if: steps.gate.outputs.run == '1'
+        working-directory: build-san
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
+        run: ctest --output-on-failure
+
+      - name: Python tests (sanitized extension)
+        if: steps.gate.outputs.run == '1'
+        env:
+          # CTest uses detect_leaks=1; pytest + CPython 3.14 reports interpreter teardown leaks as noise.
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
+          PYTHONPATH: ${{ github.workspace }}/python
+        run: |
+          cp build-san/_core*.so python/logosdb/
+          RT=$(clang++ -print-file-name=libclang_rt.asan-x86_64.so)
+          LD_PRELOAD="$RT" \
+            python3 -m pytest tests/python/test_search_primitives.py tests/python/test_capacity.py -q
+
   # Formatting and linting check (Linux only, single config)
   format-check:
     name: Formatting / Linting
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -137,7 +207,7 @@ jobs:
 
   version-consistency:
     name: Version consistency
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -160,7 +230,7 @@ jobs:
 
   npm-verify:
     name: npm run npm:verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4

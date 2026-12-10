@@ -1,0 +1,2 @@
+# UBSan: vendored hnswlib misaligned stores (substring matches CI report paths).
+alignment:third_party/hnswlib/hnswlib/hnswalg.h
