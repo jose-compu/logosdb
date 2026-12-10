@@ -24,7 +24,7 @@ cmake -S . -B build-san -G Ninja \
   -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=OFF \
   -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
 cmake --build build-san --parallel
-(cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --output-on-failure)
+(cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 LSAN_OPTIONS=halt_on_error=1:suppressions=../tests/lsan.supp UBSAN_OPTIONS=halt_on_error=1:suppressions=../tests/ubsan.supp ctest --output-on-failure)
 ```
 
 ### Building

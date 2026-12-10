@@ -1,1 +1,2 @@
-# Placeholder for future hnswlib LSan rules (not used by CI ctest; see CONTRIBUTING.md).
+# LeakSanitizer: third_party/hnswlib only (vendored header-only HNSW).
+leak:hnswlib

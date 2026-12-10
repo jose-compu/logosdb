@@ -1,0 +1,2 @@
+# UndefinedBehaviorSanitizer: third_party/hnswlib only (misaligned stores in vendored HNSW).
+alignment:hnswlib/hnswlib/hnswalg.h
