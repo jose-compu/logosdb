@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-latest]
         build_type: [Debug, Release]
 
     steps:
@@ -82,7 +82,7 @@ jobs:
   # libFuzzer smoke (short run)
   fuzz-smoke-jsonl:
     name: Fuzz smoke (JSONL parse harness)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -112,7 +112,7 @@ jobs:
 
   sanitize:
     name: sanitize
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout (with submodules)
         uses: actions/checkout@v4
@@ -183,7 +183,7 @@ jobs:
   # Formatting and linting check (Linux only, single config)
   format-check:
     name: Formatting / Linting
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -207,7 +207,7 @@ jobs:
 
   version-consistency:
     name: Version consistency
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -230,7 +230,7 @@ jobs:
 
   npm-verify:
     name: npm run npm:verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
