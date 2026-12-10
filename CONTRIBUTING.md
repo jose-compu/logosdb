@@ -12,6 +12,21 @@ Thank you for your interest in contributing to LogosDB. This document outlines t
 - Git with submodule support
 - Node.js 18+ (optional — only for building **logosdb-mcp-server** / Claude Code `.claude/mcp.json` in this repo)
 
+### Sanitizers
+
+Clang AddressSanitizer and UndefinedBehaviorSanitizer (optional, off by default):
+
+```bash
+cmake -S . -B build-san -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DLOGOSDB_SANITIZE=address,undefined \
+  -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=OFF \
+  -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
+cmake --build build-san --parallel
+(cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ctest --output-on-failure)
+```
+
 ### Building
 
 ```bash

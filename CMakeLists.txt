@@ -40,6 +40,15 @@ elseif(UNIX)
     target_link_libraries(logosdb PRIVATE pthread)
 endif()
 
+set(LOGOSDB_SANITIZE "" CACHE STRING "Sanitizers for logosdb and dependents, e.g. address,undefined. Empty disables.")
+if(LOGOSDB_SANITIZE)
+    target_compile_options(logosdb PUBLIC
+        -fsanitize=${LOGOSDB_SANITIZE}
+        -fno-omit-frame-pointer
+        -fno-sanitize-recover=address,undefined)
+    target_link_options(logosdb PUBLIC -fsanitize=${LOGOSDB_SANITIZE})
+endif()
+
 if(LOGOSDB_BUILD_TOOLS)
     add_executable(logosdb-cli tools/logosdb-cli.cpp)
     target_link_libraries(logosdb-cli PRIVATE logosdb)
