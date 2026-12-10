@@ -2,7 +2,7 @@ import os
 import tempfile
 import numpy as np
 import logosdb
-from logosdb._core import compact
+from logosdb import compact
 
 
 def main() -> None:
