@@ -27,6 +27,8 @@ cmake --build build-san --parallel
 (cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 LSAN_OPTIONS=halt_on_error=1:suppressions=../tests/lsan.supp UBSAN_OPTIONS=halt_on_error=1:suppressions=../tests/ubsan.supp ctest --output-on-failure)
 ```
 
+CI runs `ctest` with `detect_leaks=1` and `tests/lsan.supp` (`leak:hnswlib` only). `src/hnsw_index.cpp` is built with `-fno-sanitize=alignment` so vendored hnswlib misaligned stores are not reported as UBSan faults. Python sanitized tests use the same leak settings.
+
 ### Building
 
 ```bash

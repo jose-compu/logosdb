@@ -47,6 +47,11 @@ if(LOGOSDB_SANITIZE)
         -fno-omit-frame-pointer
         -fno-sanitize-recover=address,undefined)
     target_link_options(logosdb PUBLIC -fsanitize=${LOGOSDB_SANITIZE})
+    # Vendored hnswlib misaligned stores (hnswalg.h); UBSan runtime suppressions do not match reliably.
+    if(LOGOSDB_SANITIZE MATCHES "undefined")
+        set_source_files_properties(src/hnsw_index.cpp PROPERTIES
+            COMPILE_OPTIONS "-fno-sanitize=alignment")
+    endif()
 endif()
 
 if(LOGOSDB_BUILD_TOOLS)
