@@ -172,8 +172,9 @@ jobs:
           ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
           LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
-          PYTHONPATH: ${{ github.workspace }}/python:${{ github.workspace }}/build-san
+          PYTHONPATH: ${{ github.workspace }}/python
         run: |
+          cp build-san/_core*.so python/logosdb/
           RT=$(clang++ -print-file-name=libclang_rt.asan-x86_64.so)
           LD_PRELOAD="$RT" \
             python3 -m pytest tests/python/test_search_primitives.py tests/python/test_capacity.py -q
