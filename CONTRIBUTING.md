@@ -27,7 +27,7 @@ cmake --build build-san --parallel
 (cd build-san && ASAN_OPTIONS=halt_on_error=1:detect_leaks=1 LSAN_OPTIONS=halt_on_error=1:suppressions=../tests/lsan.supp UBSAN_OPTIONS=halt_on_error=1:suppressions=../tests/ubsan.supp ctest --output-on-failure)
 ```
 
-CI runs `ctest` with `detect_leaks=1` and `tests/lsan.supp` (`leak:hnswlib`). `src/hnsw_index.cpp` is built with `-fno-sanitize=address,alignment` when those sanitizers are enabled so vendored hnswlib is excluded; other translation units remain fully sanitized.
+CI runs `ctest` with `detect_leaks=1` and `tests/lsan.supp` (`leak:hnswlib` only). `src/hnsw_index.cpp` is built with `-fno-sanitize=address,undefined` when `LOGOSDB_SANITIZE=address,undefined`, so vendored hnswlib template code (misalignment, pointer-overflow, etc.) is not instrumented in that TU. **Not covered in `hnsw_index.cpp`:** ASan heap/use-after-free and all UBSan checks inside vendored hnsw templates; **still covered:** `logosdb.cpp`, WAL, storage, Python bindings, and leak detection elsewhere with hnswlib-only LSan suppressions.
 
 ### Building
 

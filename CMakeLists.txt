@@ -47,13 +47,13 @@ if(LOGOSDB_SANITIZE)
         -fno-omit-frame-pointer
         -fno-sanitize-recover=address,undefined)
     target_link_options(logosdb PUBLIC -fsanitize=${LOGOSDB_SANITIZE})
-    # Vendored hnswlib (hnswalg.h): skip ASan/UBSan alignment in this TU only; leaks still checked elsewhere.
+    # Vendored hnswlib (header-only templates in this TU): no ASan/UBSan here; rest of logosdb stays sanitized.
     set(_hnsw_san_off "")
     if(LOGOSDB_SANITIZE MATCHES "address")
         list(APPEND _hnsw_san_off "address")
     endif()
     if(LOGOSDB_SANITIZE MATCHES "undefined")
-        list(APPEND _hnsw_san_off "alignment")
+        list(APPEND _hnsw_san_off "undefined")
     endif()
     if(_hnsw_san_off)
         string(REPLACE ";" "," _hnsw_san_csv "${_hnsw_san_off}")
