@@ -58,6 +58,31 @@ def test_grow_reopen_and_cap():
         shutil.rmtree(td, ignore_errors=True)
 
 
+def test_compact_exported_from_package():
+    import logosdb
+    from logosdb import compact as compact_public
+    from logosdb._core import compact as compact_core
+
+    assert compact_public is compact_core
+    dim = 8
+    src = tempfile.mkdtemp(prefix="logosdb-compact-src-")
+    dst = tempfile.mkdtemp(prefix="logosdb-compact-dst-")
+    try:
+        db = logosdb.DB(src, dim=dim, max_elements=32)
+        vid = db.put(_unit(dim, 900), text="live")
+        db.delete(vid)
+        db.put(_unit(dim, 901), text="survivor")
+        shutil.rmtree(dst, ignore_errors=True)
+        compact_public(src, dst)
+        db2 = logosdb.DB(dst, dim=dim)
+        assert db2.count_live() == 1
+        row = db2.get(0)
+        assert row.text == "survivor"
+    finally:
+        shutil.rmtree(src, ignore_errors=True)
+        shutil.rmtree(dst, ignore_errors=True)
+
+
 def test_gil_released_during_search_batch():
     dim = 16
     td = tempfile.mkdtemp(prefix="logosdb-gil-")
