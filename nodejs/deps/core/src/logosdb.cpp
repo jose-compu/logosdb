@@ -1100,6 +1100,23 @@ score_indexed_vector(logosdb_t* db, const float* query, int dim, uint64_t label,
     return ip;
 }
 
+static bool id_is_denied(const logosdb_id_filter_t* f, uint64_t id)
+{
+    if (!f || !f->deny)
+        return false;
+    for (size_t i = 0; i < f->n_deny; ++i)
+    {
+        if (f->deny[i] == id)
+            return true;
+    }
+    return false;
+}
+
+static bool id_is_live(logosdb_t* db, size_t id)
+{
+    return !db->meta.is_deleted(id) && !db->index.is_deleted(id);
+}
+
 static void build_allow_bitmap(logosdb_t* db,
                                const logosdb_id_filter_t* f,
                                AllowBitmap& bmp,
@@ -1115,22 +1132,32 @@ static void build_allow_bitmap(logosdb_t* db,
         explicit_allow = true;
         for (size_t i = 0; i < f->n_allow; ++i)
             bmp.set(static_cast<size_t>(f->allow[i]));
+        if (f->deny)
+        {
+            for (size_t i = 0; i < f->n_deny; ++i)
+                bmp.clear(static_cast<size_t>(f->deny[i]));
+        }
+        for (size_t i = 0; i < f->n_allow; ++i)
+        {
+            const size_t id = static_cast<size_t>(f->allow[i]);
+            if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+                bmp.clear(id);
+        }
     }
     else
     {
         for (size_t id = 0; id < nrows; ++id)
             bmp.set(id);
-    }
-
-    if (f && f->deny)
-    {
-        for (size_t i = 0; i < f->n_deny; ++i)
-            bmp.clear(static_cast<size_t>(f->deny[i]));
-    }
-    for (size_t id = 0; id < nrows; ++id)
-    {
-        if (db->meta.is_deleted(id) || db->index.is_deleted(id))
-            bmp.clear(id);
+        if (f && f->deny)
+        {
+            for (size_t i = 0; i < f->n_deny; ++i)
+                bmp.clear(static_cast<size_t>(f->deny[i]));
+        }
+        for (size_t id = 0; id < nrows; ++id)
+        {
+            if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+                bmp.clear(id);
+        }
     }
 }
 
@@ -1144,58 +1171,78 @@ static bool use_exact_scan(const logosdb_id_filter_t* f, int dim)
     return bytes <= LOGOSDB_EXACT_SCAN_MAX_BYTES;
 }
 
-static std::vector<std::pair<uint64_t, float>> search_filtered_locked(logosdb_t* db,
-                                                                      const float* query,
-                                                                      int dim,
-                                                                      int top_k,
-                                                                      const logosdb_id_filter_t* f,
-                                                                      std::string& err)
+static std::vector<std::pair<uint64_t, float>> exact_scan_filtered(logosdb_t* db,
+                                                                   const float* query,
+                                                                   int dim,
+                                                                   int top_k,
+                                                                   const logosdb_id_filter_t* f,
+                                                                   std::string& err)
 {
     std::vector<std::pair<uint64_t, float>> out;
-    AllowBitmap bmp;
-    bool explicit_allow = false;
-    build_allow_bitmap(db, f, bmp, explicit_allow);
-    if (bmp.count_set() == 0)
-        return out;
+    std::vector<std::pair<uint64_t, float>> scored;
+    scored.reserve(f->n_allow);
+    for (size_t i = 0; i < f->n_allow; ++i)
+    {
+        const uint64_t id = f->allow[i];
+        if (id_is_denied(f, id))
+            continue;
+        if (!id_is_live(db, static_cast<size_t>(id)))
+            continue;
+        float sc = score_indexed_vector(db, query, dim, id, err);
+        if (!err.empty())
+            return {};
+        scored.push_back({id, sc});
+    }
+    std::sort(scored.begin(),
+              scored.end(),
+              [](const auto& a, const auto& b) { return a.second > b.second; });
+    for (auto& p : scored)
+    {
+        if ((int)out.size() >= top_k)
+            break;
+        auto* m = db->meta.row(p.first);
+        logosdb_search_result_t::Hit h;
+        h.id = p.first;
+        h.score = p.second;
+        if (m)
+        {
+            h.text = m->text;
+            h.timestamp = m->timestamp;
+        }
+        if (!hit_passes_ts(h, f) || !hit_passes_min_score(p.second, f))
+            continue;
+        out.push_back(p);
+    }
+    return out;
+}
+
+static std::vector<std::pair<uint64_t, float>>
+search_filtered_locked(logosdb_t* db,
+                       const float* query,
+                       int dim,
+                       int top_k,
+                       const logosdb_id_filter_t* f,
+                       std::string& err,
+                       const AllowBitmap* prepared = nullptr)
+{
+    std::vector<std::pair<uint64_t, float>> out;
 
     if (use_exact_scan(f, dim))
+        return exact_scan_filtered(db, query, dim, top_k, f, err);
+
+    AllowBitmap local_bmp;
+    const AllowBitmap* bmp = prepared;
+    if (!bmp)
     {
-        std::vector<std::pair<uint64_t, float>> scored;
-        scored.reserve(f->n_allow);
-        for (size_t i = 0; i < f->n_allow; ++i)
-        {
-            uint64_t id = f->allow[i];
-            if (!bmp.test(static_cast<size_t>(id)))
-                continue;
-            float sc = score_indexed_vector(db, query, dim, id, err);
-            if (!err.empty())
-                return {};
-            scored.push_back({id, sc});
-        }
-        std::sort(scored.begin(),
-                  scored.end(),
-                  [](const auto& a, const auto& b) { return a.second > b.second; });
-        for (auto& p : scored)
-        {
-            if ((int)out.size() >= top_k)
-                break;
-            auto* m = db->meta.row(p.first);
-            logosdb_search_result_t::Hit h;
-            h.id = p.first;
-            h.score = p.second;
-            if (m)
-            {
-                h.text = m->text;
-                h.timestamp = m->timestamp;
-            }
-            if (!hit_passes_ts(h, f) || !hit_passes_min_score(p.second, f))
-                continue;
-            out.push_back(p);
-        }
-        return out;
+        bool explicit_allow = false;
+        build_allow_bitmap(db, f, local_bmp, explicit_allow);
+        if (local_bmp.count_set() == 0)
+            return out;
+        bmp = &local_bmp;
     }
 
-    auto raw = db->index.search(query, top_k, err, bitmap_pred, &bmp);
+    auto raw = db->index.search(
+        query, top_k, err, bitmap_pred, const_cast<void*>(static_cast<const void*>(bmp)));
     if (!err.empty())
         return {};
     for (auto& p : raw)
@@ -1334,6 +1381,29 @@ int logosdb_search_batch(logosdb_t* db,
 
     const float nan_pad = std::numeric_limits<float>::quiet_NaN();
     std::lock_guard<std::mutex> lock(db->mu);
+    AllowBitmap batch_bmp;
+    bool batch_explicit_allow = false;
+    const AllowBitmap* batch_prepared = nullptr;
+    if (!use_exact_scan(f, dim))
+    {
+        build_allow_bitmap(db, f, batch_bmp, batch_explicit_allow);
+        if (batch_bmp.count_set() == 0)
+        {
+            for (int qi = 0; qi < n; ++qi)
+            {
+                uint64_t* row_ids = out_ids + static_cast<size_t>(qi) * static_cast<size_t>(k);
+                float* row_scores = out_scores + static_cast<size_t>(qi) * static_cast<size_t>(k);
+                for (int w = 0; w < k; ++w)
+                {
+                    row_ids[w] = UINT64_MAX;
+                    row_scores[w] = nan_pad;
+                }
+            }
+            db->st_search_ok.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        batch_prepared = &batch_bmp;
+    }
     for (int qi = 0; qi < n; ++qi)
     {
         const float* q = queries + static_cast<size_t>(qi) * static_cast<size_t>(dim);
@@ -1344,7 +1414,7 @@ int logosdb_search_batch(logosdb_t* db,
             return -1;
         }
         std::string err;
-        auto raw = search_filtered_locked(db, q, dim, k, f, err);
+        auto raw = search_filtered_locked(db, q, dim, k, f, err, batch_prepared);
         if (!err.empty())
         {
             set_err(errptr, err);

@@ -5,9 +5,9 @@
 #include <stdint.h>
 
 #define LOGOSDB_VERSION_MAJOR 1
-#define LOGOSDB_VERSION_MINOR 8
-#define LOGOSDB_VERSION_PATCH 1
-#define LOGOSDB_VERSION_STRING "1.8.1"
+#define LOGOSDB_VERSION_MINOR 9
+#define LOGOSDB_VERSION_PATCH 0
+#define LOGOSDB_VERSION_STRING "1.9.0"
 
 /* Distance metrics for vector similarity search */
 #define LOGOSDB_DIST_IP 0     /* Inner product (default, requires L2-normalized vectors) */

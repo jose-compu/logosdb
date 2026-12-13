@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch logosdb-mcp-server 1.4.8+ with LOGOSDB_PATH and LOGOSDB_INDEX_ROOT.
+# Launch logosdb-mcp-server 1.4.9+ with LOGOSDB_PATH and LOGOSDB_INDEX_ROOT.
 #
 # LOGOS_MEMORY_MODE (default: global)
 #   global   — database at ${CODEX_HOME:-~/.codex}/.logosdb
@@ -8,7 +8,7 @@
 # Codex starts plugin MCP servers with the plugin folder as cwd and passes only
 # variables listed in .mcp.json env_vars. The project directory is not known at
 # launch. It arrives on every tool call in _meta["x-codex-turn-metadata"]
-# .workspaces, which logosdb-mcp-server >= 1.4.8 accepts as an index root when
+# .workspaces, which logosdb-mcp-server >= 1.4.9 accepts as an index root when
 # LOGOSDB_TRUST_CLIENT_WORKSPACES=1.
 #
 # When the wrapper is started from inside a project (direct [mcp_servers]
@@ -18,7 +18,7 @@
 
 set -euo pipefail
 
-PIN="1.4.8"
+PIN="1.4.9"
 
 export LOGOSDB_TRUST_CLIENT_WORKSPACES="${LOGOSDB_TRUST_CLIENT_WORKSPACES:-1}"
 

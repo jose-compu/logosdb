@@ -1,0 +1,18 @@
+version: "1.9.0"
+title: "Faster filtered search"
+date: "2026-12-13"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "Filtered batch search does less work. npm gets the Codex project index."
+highlights:
+  - name: "Faster filtered search"
+    desc: "This vector DB builds the allow list once per batch instead of once per query."
+  - name: "Codex project index"
+    desc: "npm now ships the Codex fix, so this vector DB can index the open project folder."
+  - name: "Affected CI"
+    desc: "Pull requests for this vector DB run matching tests; a daily full run covers main."
+packages:
+  - { label: "PyPI logosdb",           version: "1.9.0" }
+  - { label: "npm logosdb",            version: "1.9.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.9" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"
