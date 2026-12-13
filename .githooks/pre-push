@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# LogosDB pre-push: run the same path classifier as CI on the outgoing commit range.
+
+set -euo pipefail
+
+if [[ "${LOGOSDB_SKIP_HOOK:-0}" == "1" ]]; then
+    exit 0
+fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+read_flags() {
+    full=0 native=0 python=0 npm_logosdb=0 npm_mcp=0 version=0 plugin=0
+    while IFS= read -r line; do
+        case "$line" in
+            full=1) full=1 ;;
+            native=1) native=1 ;;
+            python=1) python=1 ;;
+            npm_logosdb=1) npm_logosdb=1 ;;
+            npm_mcp=1) npm_mcp=1 ;;
+            version=1) version=1 ;;
+            plugin=1) plugin=1 ;;
+        esac
+    done
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ "$local_ref" == refs/tags/* ]] && continue
+    if [[ "$remote_sha" = 0000000000000000000000000000000000000000 ]]; then
+        base="$(git merge-base origin/main "$local_sha" 2>/dev/null || true)"
+        if [[ -z "${base:-}" ]]; then
+            mapfile -t paths < <(git diff-tree --no-commit-id --name-only -r "$local_sha")
+        else
+            mapfile -t paths < <(git diff --name-only "$base" "$local_sha")
+        fi
+    else
+        mapfile -t paths < <(git diff --name-only "$remote_sha" "$local_sha")
+    fi
+    [[ ${#paths[@]} -eq 0 ]] && continue
+
+    read_flags < <(printf '%s\n' "${paths[@]}" | ./scripts/ci_select.sh)
+
+    [[ "$version" == "1" ]] && ./scripts/check_versions.sh
+    [[ "$plugin" == "1" ]] && node plugins/codex-semantic-memory/scripts/validate-plugin.mjs
+
+    if [[ "$python" == "1" ]]; then
+        if ! python3 -c "import logosdb" 2>/dev/null; then
+            echo "[pre-push] logosdb not importable; skipping pytest (install with: pip install -e .)"
+        else
+            py_tests=()
+            for p in "${paths[@]}"; do
+                case "$p" in tests/python/*.py) py_tests+=("$p") ;; esac
+            done
+            if [[ "$full" == "1" ]] || [[ ${#py_tests[@]} -eq 0 ]]; then
+                python3 -m pytest tests/python/ -q
+            else
+                python3 -m pytest -q "${py_tests[@]}"
+            fi
+        fi
+    fi
+
+    if [[ "$npm_logosdb" == "1" ]]; then
+        if [[ -d node_modules ]]; then
+            npm test -w logosdb
+        else
+            echo "[pre-push] node_modules missing; skipping npm test -w logosdb"
+        fi
+    fi
+    if [[ "$npm_mcp" == "1" ]]; then
+        if [[ -d node_modules ]]; then
+            npm test -w logosdb-mcp-server
+        else
+            echo "[pre-push] node_modules missing; skipping npm test -w logosdb-mcp-server"
+        fi
+    fi
+
+    if [[ "$native" == "1" ]]; then
+        if [[ -d build ]]; then
+            ctest --test-dir build --output-on-failure -E stress
+        else
+            echo "[pre-push] build/ missing; skipping ctest"
+        fi
+    fi
+done
+
+exit 0
