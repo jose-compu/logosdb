@@ -70,6 +70,21 @@ def run_filter_bitmap_benchmark() -> None:
     allow_10k = np.array(rng.sample(live, 10_000), dtype=np.uint64)
     deny_10k = np.array(rng.sample(live, 10_000), dtype=np.uint64)
 
+    def ground_truth_ids(qi: int, allow=None, deny=None) -> np.ndarray:
+        q = queries[qi]
+        if allow is not None:
+            allow_idx = np.asarray(allow, dtype=np.uint64)
+            local_idx, _ = brute_topk(vecs[allow_idx.astype(int)], q, K)
+            return allow_idx[local_idx]
+        deny_set = set(int(x) for x in deny) if deny is not None else set()
+        if deny_set:
+            sub_mask = np.array([int(i) not in deny_set for i in live_arr], dtype=bool)
+            sub_ids = live_arr[sub_mask]
+            local_idx, _ = brute_topk(vecs[sub_ids.astype(int)], q, K)
+            return sub_ids[local_idx]
+        local_idx, _ = brute_topk(vecs_live, q, K)
+        return live_arr[local_idx]
+
     def bench_case(label: str, allow=None, deny=None) -> dict:
         lat: list[float] = []
         rec = 0.0
@@ -77,10 +92,7 @@ def run_filter_bitmap_benchmark() -> None:
             t0 = time.perf_counter()
             db.search(queries[qi], K, allow=allow, deny=deny)
             lat.append(time.perf_counter() - t0)
-            if allow is not None:
-                gt_ids, _ = brute_topk(vecs[np.asarray(allow, dtype=int)], queries[qi], K)
-            else:
-                gt_ids, _ = brute_topk(vecs_live, queries[qi], K)
+            gt_ids = ground_truth_ids(qi, allow=allow, deny=deny)
             hits = db.search(queries[qi], K, allow=allow, deny=deny)
             rec += recall_at_k(hits, gt_ids, K)
         rec /= N_QUERY
