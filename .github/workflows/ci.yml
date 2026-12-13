@@ -110,7 +110,7 @@ jobs:
                 echo "python=1"
                 echo "fuzz=1"
                 echo "format=1"
-                echo "sanitize=0"
+                echo "sanitize=1"
                 echo "npm_logosdb=1"
                 echo "npm_mcp=1"
                 echo "version=1"
@@ -409,6 +409,57 @@ jobs:
       - name: Run example script
         run: python examples/python/basic_usage.py
 
+  sanitize:
+    name: sanitize
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.sanitize == '1')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build clang build-essential python3-pip python3-dev
+          python3 -m pip install pybind11 pytest numpy
+
+      - name: Configure (ASan + UBSan)
+        run: |
+          pybind11_DIR=$(python3 -m pybind11 --cmakedir)
+          cmake -S . -B build-san -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -Dpybind11_DIR="$pybind11_DIR" \
+            -DLOGOSDB_SANITIZE=address,undefined \
+            -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=ON \
+            -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
+
+      - name: Build
+        run: cmake --build build-san --parallel
+
+      - name: CTest (sanitized)
+        working-directory: build-san
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
+        run: ctest --output-on-failure
+
+      - name: Python tests (sanitized extension)
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
+          PYTHONPATH: ${{ github.workspace }}/python
+        run: |
+          cp build-san/_core*.so python/logosdb/
+          RT=$(clang++ -print-file-name=libclang_rt.asan-x86_64.so)
+          LD_PRELOAD="$RT" \
+            python3 -m pytest tests/python/test_search_primitives.py tests/python/test_capacity.py -q
+
   full-suite:
     name: full-suite
     needs:
@@ -422,6 +473,7 @@ jobs:
         npm-mcp,
         tidy,
         python,
+        sanitize,
       ]
     if: always() && needs.changes.outputs.full == '1' && needs.changes.outputs.skip != '1'
     runs-on: ubuntu-24.04
@@ -443,6 +495,7 @@ jobs:
           check "${{ needs.npm-logosdb.result }}"
           check "${{ needs.npm-mcp.result }}"
           check "${{ needs.python.result }}"
+          check "${{ needs.sanitize.result }}"
           # tidy is continue-on-error; failure is allowed
 
   ci-ok:
@@ -458,6 +511,7 @@ jobs:
         npm-mcp,
         tidy,
         python,
+        sanitize,
         full-suite,
       ]
     if: always()
@@ -471,6 +525,7 @@ jobs:
           PYTHON: ${{ needs.changes.outputs.python }}
           FUZZ: ${{ needs.changes.outputs.fuzz }}
           FORMAT: ${{ needs.changes.outputs.format }}
+          SANITIZE: ${{ needs.changes.outputs.sanitize }}
           NPM_LOGOSDB: ${{ needs.changes.outputs.npm_logosdb }}
           NPM_MCP: ${{ needs.changes.outputs.npm_mcp }}
           VERSION: ${{ needs.changes.outputs.version }}
@@ -514,6 +569,7 @@ jobs:
           fail_if_needed "$NPM_LOGOSDB" "${{ needs.npm-logosdb.result }}"
           fail_if_needed "$NPM_MCP" "${{ needs.npm-mcp.result }}"
           fail_if_needed "$PYTHON" "${{ needs.python.result }}"
+          fail_if_needed "$SANITIZE" "${{ needs.sanitize.result }}"
           if [ "$FULL" = "1" ]; then
             fs="${{ needs.full-suite.result }}"
             if [ "$fs" = "failure" ] || [ "$fs" = "cancelled" ]; then
