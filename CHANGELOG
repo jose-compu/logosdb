@@ -1,6 +1,25 @@
 logosdb change log
 ==================
 
+1.9.0  (2026-12-13) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **#194 — Filtered search bitmap.** `search_batch` builds the allow bitmap once per batch. An explicit allow list sets only those ids. The exact-scan path does not build a bitmap. Ids, order, and scores are unchanged. Benchmark: `benchmarks/core/results/filter_bitmap.json`.
+  * **#195 — Sanitizers.** CI job builds with `LOGOSDB_SANITIZE=address,undefined` (Clang, RelWithDebInfo) and runs ctest plus `test_search_primitives.py` and `test_capacity.py`.
+  * **#196 — Crash reopen.** `tests/python/test_crash_recovery.py` kills a child during put, put_batch, index growth, delete/update, and compact, then checks the reopened directory.
+  * **Python `compact`.** `from logosdb import compact` re-exports `logosdb._core.compact`.
+  * **Affected CI.** Pull requests run matching jobs via `scripts/ci_select.sh`; `ci-ok` is the aggregate check; a daily run covers `main` when it moves. Local pre-push hooks use the same classifier.
+  * npm publish retries a provenance transparency-log failure and still skips a version that is already on npm.
+  * No on-disk format change.
+  * Ships with `logosdb-mcp-server` **1.4.9** (`logosdb` ^1.9.0). `n8n-nodes-logosdb` stays **1.0.3**. Codex plugin **0.3.2**.
+
+1.4.9  (2026-12-13) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * First npm publication of the Codex workspace index root. `LOGOSDB_TRUST_CLIENT_WORKSPACES=1` accepts the workspace Codex sends on each tool call. 1.4.8 was tagged in 1.8.1 and did not reach npm.
+  * Codex plugin 0.3.2 pins 1.4.9.
+  * Depend on `logosdb` **^1.9.0**.
+
 1.8.1  (2026-12-08) — core / PyPI / npm `logosdb`
 -------------------------------------------------
 

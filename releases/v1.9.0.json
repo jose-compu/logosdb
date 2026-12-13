@@ -1,0 +1,22 @@
+{
+  "core_version": "1.9.0",
+  "mcp_version": "1.4.9",
+  "n8n_version": "1.0.3",
+  "date": "2026-12-13",
+  "prev_tag": "v1.8.1",
+  "release_kind": "Minor",
+  "title": "Faster filtered search",
+  "change_summary": "Filtered search in this vector DB builds the allow bitmap once per batch. Python compact() is exported from logosdb. npm users get the 1.8.1 Codex workspace fix here, because logosdb 1.8.1 and logosdb-mcp-server 1.4.8 never reached npm.",
+  "bindings_note": "On-disk format unchanged. logosdb-mcp-server 1.4.9 depends on logosdb ^1.9.0. Codex plugin 0.3.2 pins 1.4.9.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "Filtered batch search does less work. npm gets the Codex project index.",
+  "highlights": [
+    {"name": "Faster filtered search", "desc": "This vector DB builds the allow list once per batch instead of once per query."},
+    {"name": "Codex project index", "desc": "npm now ships the Codex fix, so this vector DB can index the open project folder."},
+    {"name": "compact()", "desc": "Python calls compact() on the logosdb package to copy live rows in this vector DB."},
+    {"name": "Affected CI", "desc": "Pull requests for this vector DB run matching tests; a daily job covers main when it moves."},
+    {"name": "Sanitizers", "desc": "CI builds this vector DB with ASan/UBSan on library and binding tests."}
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}
