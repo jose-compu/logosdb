@@ -102,4 +102,20 @@ if [[ $CHANGED_COUNT -gt 0 ]]; then
     printf '%s' "$CHANGED_LIST"
 fi
 
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+if [[ -x "$REPO_ROOT/scripts/ci_select.sh" ]]; then
+    mapfile -t _STAGED < <(git diff --cached --name-only)
+    if [[ ${#_STAGED[@]} -gt 0 ]]; then
+        _version=0 _plugin=0
+        while IFS= read -r _line; do
+            case "$_line" in
+                version=1) _version=1 ;;
+                plugin=1) _plugin=1 ;;
+            esac
+        done < <(printf '%s\n' "${_STAGED[@]}" | "$REPO_ROOT/scripts/ci_select.sh")
+        [[ "$_version" == "1" ]] && (cd "$REPO_ROOT" && ./scripts/check_versions.sh)
+        [[ "$_plugin" == "1" ]] && (cd "$REPO_ROOT" && node plugins/codex-semantic-memory/scripts/validate-plugin.mjs)
+    fi
+fi
+
 exit 0
