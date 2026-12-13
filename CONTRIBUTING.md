@@ -156,7 +156,13 @@ We follow these conventions:
 ./.githooks/install.sh   # sets core.hooksPath = .githooks
 ```
 
-See [`.githooks/README.md`](.githooks/README.md). Skip a commit once with `LOGOSDB_SKIP_HOOK=1 git commit …` or `git commit --no-verify`; CI still enforces the same check.
+See [`.githooks/README.md`](.githooks/README.md). The same path classifier (`scripts/ci_select.sh`) drives both hooks and GitHub Actions.
+
+**`pre-push`** runs matching local tests when `build/`, `node_modules`, or an installed `logosdb` are present; a missing local build does not block the push.
+
+Skip hooks once with `LOGOSDB_SKIP_HOOK=1 git commit …` / `git push …` or `--no-verify`. CI still enforces the gates.
+
+Pull requests and pushes to `main` run **affected** jobs only. The required status check is **`ci-ok`**. The full C / Python / Node suite runs on **`workflow_dispatch`**, on the **daily schedule** when `main` has moved since the last full run, and when your diff touches global paths (core, CMake, lockfile, workflows, hooks).
 
 **macOS (Homebrew):**
 

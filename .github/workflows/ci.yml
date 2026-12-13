@@ -1,28 +1,142 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    outputs:
+      skip: ${{ steps.classify.outputs.skip }}
+      full: ${{ steps.classify.outputs.full }}
+      native: ${{ steps.classify.outputs.native }}
+      python: ${{ steps.classify.outputs.python }}
+      fuzz: ${{ steps.classify.outputs.fuzz }}
+      format: ${{ steps.classify.outputs.format }}
+      sanitize: ${{ steps.classify.outputs.sanitize }}
+      npm_logosdb: ${{ steps.classify.outputs.npm_logosdb }}
+      npm_mcp: ${{ steps.classify.outputs.npm_mcp }}
+      version: ${{ steps.classify.outputs.version }}
+      plugin: ${{ steps.classify.outputs.plugin }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Path filter
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        id: filter
+        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
+        with:
+          list-files: json
+          filters: |
+            all:
+              - '**'
+
+      - name: Classify
+        id: classify
+        env:
+          FILES: ${{ steps.filter.outputs.all_files }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          chmod +x ./scripts/ci_select.sh
+          event="${{ github.event_name }}"
+          if [ "$event" = "workflow_dispatch" ]; then
+            {
+              echo "skip=0"
+              echo "full=1"
+              echo "native=1"
+              echo "python=1"
+              echo "fuzz=1"
+              echo "format=1"
+              echo "sanitize=1"
+              echo "npm_logosdb=1"
+              echo "npm_mcp=1"
+              echo "version=1"
+              echo "plugin=1"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$event" = "schedule" ]; then
+            skip=0
+            marker=""
+            for run_id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?status=success&per_page=30" --jq '.workflow_runs[].id'); do
+              fs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" --jq '.jobs[] | select(.name=="full-suite") | .conclusion' | head -n1 || true)
+              if [ "$fs" = "success" ]; then
+                marker=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.head_sha')
+                break
+              fi
+            done
+            if [ -n "$marker" ] && [ "$marker" = "$GITHUB_SHA" ]; then
+              skip=1
+            fi
+            if [ "$skip" = "1" ]; then
+              {
+                echo "skip=1"
+                echo "full=0"
+                echo "native=0"
+                echo "python=0"
+                echo "fuzz=0"
+                echo "format=0"
+                echo "sanitize=0"
+                echo "npm_logosdb=0"
+                echo "npm_mcp=0"
+                echo "version=0"
+                echo "plugin=0"
+              } >> "$GITHUB_OUTPUT"
+            else
+              {
+                echo "skip=0"
+                echo "full=1"
+                echo "native=1"
+                echo "python=1"
+                echo "fuzz=1"
+                echo "format=1"
+                echo "sanitize=1"
+                echo "npm_logosdb=1"
+                echo "npm_mcp=1"
+                echo "version=1"
+                echo "plugin=1"
+              } >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          {
+            echo "skip=0"
+            ./scripts/ci_select.sh
+          } >> "$GITHUB_OUTPUT"
+
   build-and-test:
     name: ${{ matrix.os }} / ${{ matrix.build_type }}
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.native == '1')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest]
         build_type: [Debug, Release]
-
     steps:
       - name: Checkout (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: recursive
 
@@ -45,7 +159,7 @@ jobs:
           c++ --version || true
 
       - name: Cache CMake build directory
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build
           key: ${{ matrix.os }}-${{ matrix.build_type }}-cmake-${{ hashFiles('CMakeLists.txt', 'src/**', 'include/**', 'tools/**', 'tests/**', 'third_party/**') }}
@@ -79,15 +193,14 @@ jobs:
           rm -rf /tmp/ci-smoke-db
           ./logosdb-cli info /tmp/ci-smoke-db --dim 16
 
-  # libFuzzer smoke (short run)
   fuzz-smoke-jsonl:
     name: Fuzz smoke (JSONL parse harness)
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.fuzz == '1')
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
     steps:
       - name: Checkout (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: recursive
 
@@ -110,91 +223,21 @@ jobs:
         working-directory: build-fuzz
         run: ./logosdb-fuzz-jsonl -max_total_time=20 -print_final_stats=1
 
-  sanitize:
-    name: sanitize
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout (with submodules)
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Decide whether to run
-        id: gate
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "run=1" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base="${{ github.event.pull_request.base.sha }}"
-          if git diff --name-only "${base}"...HEAD | grep -qE '^(src/|include/|tests/|python/src/|CMakeLists.txt|\.github/workflows/ci\.yml)'; then
-            echo "run=1" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=0" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install toolchain
-        if: steps.gate.outputs.run == '1'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build clang build-essential python3-pip python3-dev
-          python3 -m pip install pybind11 pytest numpy
-
-      - name: Configure (ASan + UBSan)
-        if: steps.gate.outputs.run == '1'
-        run: |
-          pybind11_DIR=$(python3 -m pybind11 --cmakedir)
-          cmake -S . -B build-san -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -Dpybind11_DIR="$pybind11_DIR" \
-            -DLOGOSDB_SANITIZE=address,undefined \
-            -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=ON \
-            -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
-
-      - name: Build
-        if: steps.gate.outputs.run == '1'
-        run: cmake --build build-san --parallel
-
-      - name: CTest (sanitized)
-        if: steps.gate.outputs.run == '1'
-        working-directory: build-san
-        env:
-          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
-          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
-        run: ctest --output-on-failure
-
-      - name: Python tests (sanitized extension)
-        if: steps.gate.outputs.run == '1'
-        env:
-          # CTest uses detect_leaks=1; pytest + CPython 3.14 reports interpreter teardown leaks as noise.
-          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
-          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
-          PYTHONPATH: ${{ github.workspace }}/python
-        run: |
-          cp build-san/_core*.so python/logosdb/
-          RT=$(clang++ -print-file-name=libclang_rt.asan-x86_64.so)
-          LD_PRELOAD="$RT" \
-            python3 -m pytest tests/python/test_search_primitives.py tests/python/test_capacity.py -q
-
-  # Formatting and linting check (Linux only, single config)
   format-check:
     name: Formatting / Linting
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.format == '1')
     runs-on: ubuntu-24.04
-
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: recursive
 
-      - name: Install clang-format 18 and clang-tidy
+      - name: Install clang-format 18
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-format-18 clang-tidy
+          sudo apt-get install -y --no-install-recommends clang-format-18
 
       - name: Check clang-format version
         run: clang-format-18 --version
@@ -207,15 +250,17 @@ jobs:
 
   version-consistency:
     name: Version consistency
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.version == '1' || needs.changes.outputs.plugin == '1')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: recursive
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
 
@@ -228,17 +273,19 @@ jobs:
       - name: Validate Codex plugin
         run: node plugins/codex-semantic-memory/scripts/validate-plugin.mjs
 
-  npm-verify:
-    name: npm run npm:verify
+  npm-logosdb:
+    name: npm logosdb
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.npm_logosdb == '1')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           submodules: recursive
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
 
@@ -247,15 +294,287 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3 make g++
 
-      - name: npm ci and verify
+      - name: npm ci, vendor, build, test logosdb
         run: |
           npm ci --ignore-scripts -w logosdb -w logosdb-mcp-server
-          npm run npm:verify
+          npm run vendor-core -w logosdb
+          npm run build -w logosdb
+          npm test -w logosdb
+
+  npm-mcp:
+    name: npm logosdb-mcp-server
+    needs: [changes, npm-logosdb]
+    if: >-
+      always() && needs.changes.outputs.skip != '1' &&
+      (needs.changes.outputs.full == '1' || needs.changes.outputs.npm_mcp == '1') &&
+      (needs.changes.outputs.npm_logosdb != '1' || needs.npm-logosdb.result == 'success' || needs.npm-logosdb.result == 'skipped')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+
+      - name: Install build tools (for logosdb addon)
+        if: needs.changes.outputs.npm_logosdb == '1' || needs.changes.outputs.full == '1'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3 make g++
+
+      - name: npm ci and test MCP
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.changes.outputs.full }}" = "1" ] || [ "${{ needs.changes.outputs.npm_logosdb }}" = "1" ]; then
+            npm ci --ignore-scripts -w logosdb -w logosdb-mcp-server
+            npm run vendor-core -w logosdb
+            npm run build -w logosdb
+          else
+            npm ci --ignore-scripts -w logosdb-mcp-server
+          fi
+          npm test -w logosdb-mcp-server
+
+  tidy:
+    name: clang-tidy (report only)
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.native == '1')
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential clang-tidy
 
       - name: Run clang-tidy check (optional, report only)
         run: |
-          mkdir -p build
-          cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake -S . -B build -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           find src -name '*.cpp' | \
             xargs clang-tidy -p build --warnings-as-errors='' 2>&1 || true
-        continue-on-error: true
+
+  python:
+    name: ${{ matrix.os }} / py${{ matrix.python-version }}
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.python == '1')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+        python-version: ["3.10", "3.12"]
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew update
+          brew install cmake ninja
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Build and install wheel
+        run: python -m pip install -v .
+
+      - name: Install pytest
+        run: python -m pip install pytest
+
+      - name: Run Python tests
+        run: python -m pytest tests/python/ -v
+
+      - name: Run example script
+        run: python examples/python/basic_usage.py
+
+  sanitize:
+    name: sanitize
+    needs: changes
+    if: needs.changes.outputs.skip != '1' && (needs.changes.outputs.full == '1' || needs.changes.outputs.sanitize == '1')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build clang build-essential python3-pip python3-dev
+          python3 -m pip install pybind11 pytest numpy
+
+      - name: Configure (ASan + UBSan)
+        run: |
+          pybind11_DIR=$(python3 -m pybind11 --cmakedir)
+          cmake -S . -B build-san -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -Dpybind11_DIR="$pybind11_DIR" \
+            -DLOGOSDB_SANITIZE=address,undefined \
+            -DLOGOSDB_BUILD_TESTS=ON -DLOGOSDB_BUILD_TOOLS=ON \
+            -DLOGOSDB_BUILD_FUZZ=OFF -DLOGOSDB_BUILD_PYTHON=ON
+
+      - name: Build
+        run: cmake --build build-san --parallel
+
+      - name: CTest (sanitized)
+        working-directory: build-san
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
+        run: ctest --output-on-failure
+
+      - name: Python tests (sanitized extension)
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
+          LSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/tests/lsan.supp
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/tests/ubsan.supp
+          PYTHONPATH: ${{ github.workspace }}/python
+        run: |
+          cp build-san/_core*.so python/logosdb/
+          RT=$(clang++ -print-file-name=libclang_rt.asan-x86_64.so)
+          LD_PRELOAD="$RT" \
+            python3 -m pytest tests/python/test_search_primitives.py tests/python/test_capacity.py -q
+
+  full-suite:
+    name: full-suite
+    needs:
+      [
+        changes,
+        build-and-test,
+        fuzz-smoke-jsonl,
+        format-check,
+        version-consistency,
+        npm-logosdb,
+        npm-mcp,
+        tidy,
+        python,
+        sanitize,
+      ]
+    if: always() && needs.changes.outputs.full == '1' && needs.changes.outputs.skip != '1'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify full run jobs
+        run: |
+          set -euo pipefail
+          check() {
+            local result="$1"
+            if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+              echo "Job failed: $result"
+              exit 1
+            fi
+          }
+          check "${{ needs.build-and-test.result }}"
+          check "${{ needs.fuzz-smoke-jsonl.result }}"
+          check "${{ needs.format-check.result }}"
+          check "${{ needs.version-consistency.result }}"
+          check "${{ needs.npm-logosdb.result }}"
+          check "${{ needs.npm-mcp.result }}"
+          check "${{ needs.python.result }}"
+          check "${{ needs.sanitize.result }}"
+          # tidy is continue-on-error; failure is allowed
+
+  ci-ok:
+    name: ci-ok
+    needs:
+      [
+        changes,
+        build-and-test,
+        fuzz-smoke-jsonl,
+        format-check,
+        version-consistency,
+        npm-logosdb,
+        npm-mcp,
+        tidy,
+        python,
+        sanitize,
+        full-suite,
+      ]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Aggregate CI status
+        env:
+          SKIP: ${{ needs.changes.outputs.skip }}
+          FULL: ${{ needs.changes.outputs.full }}
+          NATIVE: ${{ needs.changes.outputs.native }}
+          PYTHON: ${{ needs.changes.outputs.python }}
+          FUZZ: ${{ needs.changes.outputs.fuzz }}
+          FORMAT: ${{ needs.changes.outputs.format }}
+          SANITIZE: ${{ needs.changes.outputs.sanitize }}
+          NPM_LOGOSDB: ${{ needs.changes.outputs.npm_logosdb }}
+          NPM_MCP: ${{ needs.changes.outputs.npm_mcp }}
+          VERSION: ${{ needs.changes.outputs.version }}
+          PLUGIN: ${{ needs.changes.outputs.plugin }}
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.changes.result }}" = "failure" ]; then
+            echo "changes job failed"
+            exit 1
+          fi
+          if [ "$SKIP" = "1" ]; then
+            echo "Scheduled no-op (main unchanged since last full run)"
+            exit 0
+          fi
+          must_run() {
+            [ "$FULL" = "1" ] || [ "$1" = "1" ]
+          }
+          job_ok() {
+            local result="$1"
+            if [ "$result" = "skipped" ]; then
+              return 0
+            fi
+            [ "$result" = "success" ]
+          }
+          fail_if_needed() {
+            local key="$1"
+            local result="$2"
+            if must_run "$key"; then
+              if [ "$result" = "failure" ] || [ "$result" = "cancelled" ]; then
+                echo "Required job result: $result"
+                exit 1
+              fi
+            fi
+          }
+          fail_if_needed "$NATIVE" "${{ needs.build-and-test.result }}"
+          fail_if_needed "$FUZZ" "${{ needs.fuzz-smoke-jsonl.result }}"
+          fail_if_needed "$FORMAT" "${{ needs.format-check.result }}"
+          if must_run "$VERSION" || must_run "$PLUGIN"; then
+            fail_if_needed 1 "${{ needs.version-consistency.result }}"
+          fi
+          fail_if_needed "$NPM_LOGOSDB" "${{ needs.npm-logosdb.result }}"
+          fail_if_needed "$NPM_MCP" "${{ needs.npm-mcp.result }}"
+          fail_if_needed "$PYTHON" "${{ needs.python.result }}"
+          fail_if_needed "$SANITIZE" "${{ needs.sanitize.result }}"
+          if [ "$FULL" = "1" ]; then
+            fs="${{ needs.full-suite.result }}"
+            if [ "$fs" = "failure" ] || [ "$fs" = "cancelled" ]; then
+              echo "full-suite: $fs"
+              exit 1
+            fi
+          fi
+          echo "ci-ok"
