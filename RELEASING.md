@@ -248,17 +248,20 @@ pip install . pytest && pytest tests/python -q
 npm run npm:verify      # vendor-core + build + Node tests + MCP tests and smoke
 ```
 
-CI on PRs to `main` runs `scripts/check_versions.sh` and `npm run npm:verify`.
+CI on pull requests to `main` runs affected jobs from `scripts/ci_select.sh` and
+aggregates them in the **`ci-ok`** check. A release pull request and a `v*` tag
+are not special: they run the same path rules (version bumps usually trigger a
+full run). `publish.yml` runs `check_versions.sh` and `validate-plugin.mjs`
+before any upload. The daily schedule on `main` is the safety net after a
+release; a failing daily run means a follow-up patch, not a rebuilt tag.
 
 ### PR to `main`
 
 - Title: `Release X.Y.Z: <short title> (#NNN)`. Body: what changed, the
   version table, `Closes #NNN`.
-- Required checks: **CI** (`ci.yml`: Ubuntu and macOS, Debug and Release,
-  JSONL fuzz smoke, clang-format, version consistency, npm verify) and **Python**
-  (`python.yml`, runs when Python/core paths change; Python 3.10 and 3.12 on
-  Ubuntu and macOS).
-- Merge only when every check is green.
+- Required check: **`ci-ok`** (do not require individual matrix jobs; skipped
+  jobs stay Pending if listed as required).
+- Merge only when `ci-ok` is green.
 
 ### Tag (this publishes)
 
@@ -408,7 +411,7 @@ CMake ≥ 3.15, a C++17 compiler, and Python headers, and bundles
 - [ ] Banner YAML + PNG rendered and visually checked
 - [ ] README banner, packages table, features, roadmap, install pins
 - [ ] Local: clang-format-18, ctest, pytest, npm run npm:verify
-- [ ] CI + Python green, merged
+- [ ] ci-ok green, merged
 - [ ] Tag vX.Y.Z pushed once; Publish green; `./scripts/verify_published.sh`
 - [ ] GitHub release with banner asset
 - [ ] Website PR into `website`; Pages deploy green; live badge shows X.Y.Z
