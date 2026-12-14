@@ -43,8 +43,8 @@ static std::vector<float> JsValueToFloatVector(Napi::Env env, const Napi::Value&
 
 static bool EmbeddingValueIsValid(const Napi::Value& val)
 {
-    return val.IsArray() ||
-           (val.IsTypedArray() && val.As<Napi::TypedArray>().TypedArrayType() == napi_float32_array);
+    return val.IsArray() || (val.IsTypedArray() &&
+                             val.As<Napi::TypedArray>().TypedArrayType() == napi_float32_array);
 }
 
 // Helper to convert SearchHit to JS object
@@ -97,20 +97,51 @@ class SearchAsyncWorker : public Napi::AsyncWorker
                       logosdb_t* db,
                       std::vector<float> query,
                       int dim,
-                      int top_k)
+                      int top_k,
+                      bool use_filter,
+                      logosdb_id_filter_t filter,
+                      std::vector<uint64_t> allow_store,
+                      std::vector<uint64_t> deny_store,
+                      std::string ts_from,
+                      std::string ts_to)
         : Napi::AsyncWorker(callback),
           deferred_(deferred),
           db_(db),
           query_(std::move(query)),
           dim_(dim),
-          top_k_(top_k)
+          top_k_(top_k),
+          use_filter_(use_filter),
+          filter_(filter),
+          allow_store_(std::move(allow_store)),
+          deny_store_(std::move(deny_store)),
+          ts_from_(std::move(ts_from)),
+          ts_to_(std::move(ts_to))
     {
+        if (!allow_store_.empty())
+        {
+            filter_.allow = allow_store_.data();
+            filter_.n_allow = allow_store_.size();
+        }
+        if (!deny_store_.empty())
+        {
+            filter_.deny = deny_store_.data();
+            filter_.n_deny = deny_store_.size();
+        }
+        filter_.ts_from = ts_from_.empty() ? nullptr : ts_from_.c_str();
+        filter_.ts_to = ts_to_.empty() ? nullptr : ts_to_.c_str();
     }
 
     void Execute() override
     {
         char* err = nullptr;
-        result_ = logosdb_search(db_, query_.data(), dim_, top_k_, &err);
+        if (use_filter_)
+        {
+            result_ = logosdb_search_filtered(db_, query_.data(), dim_, top_k_, &filter_, &err);
+        }
+        else
+        {
+            result_ = logosdb_search(db_, query_.data(), dim_, top_k_, &err);
+        }
         if (!result_)
         {
             error_msg_ = err ? err : "Search failed";
@@ -145,6 +176,12 @@ class SearchAsyncWorker : public Napi::AsyncWorker
     std::vector<float> query_;
     int dim_;
     int top_k_;
+    bool use_filter_;
+    logosdb_id_filter_t filter_;
+    std::vector<uint64_t> allow_store_;
+    std::vector<uint64_t> deny_store_;
+    std::string ts_from_;
+    std::string ts_to_;
     logosdb_search_result_t* result_ = nullptr;
     std::string error_msg_;
 };
@@ -213,8 +250,9 @@ class PutBatchAsyncWorker : public Napi::AsyncWorker
         }
         Napi::Array result = Napi::Array::New(Env(), static_cast<uint32_t>(n_));
         for (int i = 0; i < n_; ++i)
-            result.Set(static_cast<uint32_t>(i),
-                       Napi::Number::New(Env(), static_cast<double>(out_ids_[static_cast<size_t>(i)])));
+            result.Set(
+                static_cast<uint32_t>(i),
+                Napi::Number::New(Env(), static_cast<double>(out_ids_[static_cast<size_t>(i)])));
         deferred_.Resolve(result);
     }
 
@@ -404,6 +442,20 @@ static void FillIdFilterFromJs(Napi::Object opts,
     f->ts_to = ts_to.empty() ? nullptr : ts_to.c_str();
     if (opts.Has("skipEmptyTs"))
         f->skip_empty_ts = opts.Get("skipEmptyTs").As<Napi::Boolean>().Value() ? 1 : 0;
+    if (opts.Has("efSearch") && !opts.Get("efSearch").IsNull() &&
+        !opts.Get("efSearch").IsUndefined())
+        f->ef_search = opts.Get("efSearch").As<Napi::Number>().Int32Value();
+}
+
+static bool SearchOptionsUseFilter(Napi::Object opts)
+{
+    auto has = [&](const char* key)
+    { return opts.Has(key) && !opts.Get(key).IsNull() && !opts.Get(key).IsUndefined(); };
+    if (has("allow") || has("deny") || has("minScore") || has("tsFrom") || has("tsTo"))
+        return true;
+    if (opts.Has("skipEmptyTs") && opts.Get("skipEmptyTs").As<Napi::Boolean>().Value())
+        return true;
+    return has("efSearch");
 }
 
 // DB wrapper class
@@ -438,6 +490,7 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
                             InstanceMethod("dim", &DBWrapper::Dim),
                             InstanceMethod("sync", &DBWrapper::Sync),
                             InstanceMethod("stats", &DBWrapper::Stats),
+                            InstanceMethod("setEfSearch", &DBWrapper::SetEfSearch),
                             InstanceMethod("close", &DBWrapper::Close),
                         });
 
@@ -612,8 +665,8 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
 
         if (info.Length() < 2 || !EmbeddingValueIsValid(info[0]) || !info[1].IsNumber())
         {
-            throw Napi::TypeError::New(env,
-                                       "putBatch(embeddings: Float32Array|number[], n: number, ...)");
+            throw Napi::TypeError::New(
+                env, "putBatch(embeddings: Float32Array|number[], n: number, ...)");
         }
 
         int n = info[1].As<Napi::Number>().Int32Value();
@@ -977,14 +1030,14 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         char* err = nullptr;
         logosdb_search_result_t* result =
             logosdb_search_ts_range_ex(db_,
-                                    query.data(),
-                                    dim_,
-                                    top_k,
-                                    ts_from.empty() ? nullptr : ts_from.c_str(),
-                                    ts_to.empty() ? nullptr : ts_to.c_str(),
-                                    candidate_k,
-                                    skip_empty_ts,
-                                    &err);
+                                       query.data(),
+                                       dim_,
+                                       top_k,
+                                       ts_from.empty() ? nullptr : ts_from.c_str(),
+                                       ts_to.empty() ? nullptr : ts_to.c_str(),
+                                       candidate_k,
+                                       skip_empty_ts,
+                                       &err);
 
         if (!result)
         {
@@ -1104,17 +1157,44 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         if ((int)query.size() != dim_)
             throw Napi::Error::New(env, "Query dimension mismatch");
         int top_k = 10;
+        bool use_filter = false;
+        logosdb_id_filter_t f{};
+        std::vector<uint64_t> allow_store, deny_store;
+        std::string ts_from, ts_to;
         if (info.Length() > 1)
         {
             if (info[1].IsNumber())
+            {
                 top_k = info[1].As<Napi::Number>().Int32Value();
-            else if (info[1].IsObject() && info[1].As<Napi::Object>().Has("topK"))
-                top_k = info[1].As<Napi::Object>().Get("topK").As<Napi::Number>().Int32Value();
+            }
+            else if (info[1].IsObject())
+            {
+                Napi::Object opts = info[1].As<Napi::Object>();
+                if (opts.Has("k"))
+                    top_k = opts.Get("k").As<Napi::Number>().Int32Value();
+                else if (opts.Has("topK"))
+                    top_k = opts.Get("topK").As<Napi::Number>().Int32Value();
+                if (SearchOptionsUseFilter(opts))
+                {
+                    use_filter = true;
+                    FillIdFilterFromJs(opts, &f, allow_store, deny_store, ts_from, ts_to);
+                }
+            }
         }
         Napi::Promise::Deferred deferred = Napi::Promise::Deferred::New(env);
         Napi::Function cb = Napi::Function::New(env, [](const Napi::CallbackInfo&) {});
-        auto* worker =
-            new SearchAsyncWorker(cb, deferred, db_, std::move(query), dim_, top_k);
+        auto* worker = new SearchAsyncWorker(cb,
+                                             deferred,
+                                             db_,
+                                             std::move(query),
+                                             dim_,
+                                             top_k,
+                                             use_filter,
+                                             f,
+                                             std::move(allow_store),
+                                             std::move(deny_store),
+                                             std::move(ts_from),
+                                             std::move(ts_to));
         worker->Queue();
         return deferred.Promise();
     }
@@ -1219,7 +1299,8 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         std::vector<uint64_t> allow_store, deny_store;
         std::string ts_from, ts_to;
         if (info.Length() > 2 && info[2].IsObject())
-            FillIdFilterFromJs(info[2].As<Napi::Object>(), &f, allow_store, deny_store, ts_from, ts_to);
+            FillIdFilterFromJs(
+                info[2].As<Napi::Object>(), &f, allow_store, deny_store, ts_from, ts_to);
         else
             logosdb_id_filter_init(&f);
         Napi::Promise::Deferred deferred = Napi::Promise::Deferred::New(env);
@@ -1396,7 +1477,29 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         obj.Set("update_success", Napi::Number::New(env, static_cast<double>(s.update_success)));
         obj.Set("update_failed", Napi::Number::New(env, static_cast<double>(s.update_failed)));
         obj.Set("sync_calls", Napi::Number::New(env, static_cast<double>(s.sync_calls)));
+        obj.Set("ef_search", Napi::Number::New(env, s.ef_search));
         return obj;
+    }
+
+    Napi::Value SetEfSearch(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (!db_)
+            throw Napi::Error::New(env, "Database is closed");
+        if (info.Length() < 1 || !info[0].IsNumber())
+            throw Napi::TypeError::New(env, "setEfSearch(ef) expected");
+        const int ef = info[0].As<Napi::Number>().Int32Value();
+        char* err = nullptr;
+        if (logosdb_set_ef_search(db_, ef, &err) != 0)
+        {
+            std::string msg = err ? err : "set_ef_search failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, msg);
+        }
+        if (err)
+            free(err);
+        return env.Undefined();
     }
 
     Napi::Value Stats(const Napi::CallbackInfo& info)

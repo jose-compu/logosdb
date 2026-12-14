@@ -80,6 +80,8 @@ class HnswIndex
 
     bool save(std::string& err) const;
 
+    void set_ef(int ef);
+
   private:
     struct Impl;
     Impl* impl_ = nullptr;

@@ -58,6 +58,7 @@ interface LogosDB {
       minScore?: number;
       tsFrom?: string;
       tsTo?: string;
+      efSearch?: number;
     },
   ): SearchHit[];
   searchBatch(
@@ -69,6 +70,7 @@ interface LogosDB {
       minScore?: number;
       tsFrom?: string;
       tsTo?: string;
+      efSearch?: number;
     },
   ): { ids: (number | null)[][]; scores: number[][] };
   /** Live embeddings for the given ids (logosdb ≥ 1.7.0). One vector per id. */

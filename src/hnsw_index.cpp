@@ -194,6 +194,12 @@ static void l2_normalize(float* vec, int dim)
     }
 }
 
+void HnswIndex::set_ef(int ef)
+{
+    if (impl_ && impl_->alg)
+        impl_->alg->setEf(ef);
+}
+
 bool HnswIndex::reserve(size_t additional, std::string& err)
 {
     if (!impl_ || !impl_->alg)

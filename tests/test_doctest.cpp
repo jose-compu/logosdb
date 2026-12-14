@@ -2193,12 +2193,59 @@ TEST_SUITE("search_primitives")
         std::filesystem::remove_all(path);
     }
 
+    TEST_CASE("set_ef_search: runtime update and stats")
+    {
+        std::string path = tmp_path("logosdb_test_set_ef");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4, .ef_search = 64});
+        db.put(unit_vec(4, 7050));
+        db.set_ef_search(128);
+        auto s = db.get_stats();
+        CHECK(s.ef_search == 128);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("logosdb_set_ef_search rejects out of range")
+    {
+        std::string path = tmp_path("logosdb_test_ef_range");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4});
+        char* err = nullptr;
+        CHECK(logosdb_set_ef_search(db.handle(), 0, &err) == -1);
+        if (err)
+        {
+            CHECK(std::string(err).find("ef_search") != std::string::npos);
+            free(err);
+            err = nullptr;
+        }
+        CHECK(logosdb_set_ef_search(db.handle(), 5000, &err) == -1);
+        if (err)
+            free(err);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_filtered: per-query ef_search does not leak")
+    {
+        std::string path = tmp_path("logosdb_test_ef_leak");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .ef_search = 64});
+        for (int i = 0; i < 6; ++i)
+            db.put(unit_vec(dim, 7060 + i));
+        auto q = unit_vec(dim, 7061);
+        logosdb_id_filter_t f = make_filter();
+        f.ef_search = 32;
+        (void)db.search_filtered(q, 2, f);
+        CHECK(db.get_stats().ef_search == 64);
+        std::filesystem::remove_all(path);
+    }
+
     TEST_CASE("search_filtered: allow exact set with ef_search=1")
     {
         std::string path = tmp_path("logosdb_test_allow8");
         std::filesystem::remove_all(path);
         const int dim = 8;
-        logosdb::DB db(path, {.dim = dim, .ef_search = 1});
+        logosdb::DB db(path, {.dim = dim, .ef_search = 1600});
         std::vector<uint64_t> allow_ids;
         std::vector<std::vector<float>> vecs;
         for (int i = 0; i < 10; ++i)
@@ -2213,6 +2260,7 @@ TEST_SUITE("search_primitives")
         logosdb_id_filter_t f = make_filter();
         f.allow = allow8;
         f.n_allow = 8;
+        f.ef_search = 1;
         auto hits = db.search_filtered(q, 1, f);
         REQUIRE(hits.size() == 1);
         CHECK(hits[0].id == allow_ids[3]);

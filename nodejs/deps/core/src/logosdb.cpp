@@ -49,6 +49,7 @@ struct logosdb_t
     std::atomic<uint64_t> st_update_ok{0};
     std::atomic<uint64_t> st_update_fail{0};
     std::atomic<uint64_t> st_sync{0};
+    int ef_search = 1600;
 };
 
 struct logosdb_options_t
@@ -212,6 +213,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         delete db;
         return nullptr;
     }
+    db->ef_search = opts->ef_search;
 
     // Open WAL and replay any pending entries for atomic recovery.
     if (!db->wal.open(wal_path, err))
@@ -788,6 +790,60 @@ void logosdb_row_free(logosdb_row_t* r)
 
 /* ── Search ────────────────────────────────────────────────────────── */
 
+static const char k_ef_search_range_err[] = "ef_search must be from 1 to 4096";
+
+static bool ef_in_capped_range(int ef)
+{
+    return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
+}
+
+static bool resolve_effective_ef(const logosdb_t* db,
+                                 const logosdb_id_filter_t* f,
+                                 int* out_ef,
+                                 char** errptr)
+{
+    int ef = db ? db->ef_search : 1600;
+    if (f && f->ef_search != 0)
+        ef = f->ef_search;
+    if (!ef_in_capped_range(ef))
+    {
+        set_err(errptr, k_ef_search_range_err);
+        return false;
+    }
+    *out_ef = ef;
+    return true;
+}
+
+struct ScopedQueryEf
+{
+    logosdb_t* db;
+    int restore_ef;
+    ScopedQueryEf(logosdb_t* database, int effective_ef)
+        : db(database), restore_ef(database->ef_search)
+    {
+        db->index.set_ef(effective_ef);
+    }
+    ~ScopedQueryEf() { db->index.set_ef(restore_ef); }
+};
+
+int logosdb_set_ef_search(logosdb_t* db, int ef, char** errptr)
+{
+    if (!db)
+    {
+        set_err(errptr, "null db");
+        return -1;
+    }
+    if (!ef_in_capped_range(ef))
+    {
+        set_err(errptr, k_ef_search_range_err);
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(db->mu);
+    db->ef_search = ef;
+    db->index.set_ef(ef);
+    return 0;
+}
+
 logosdb_search_result_t*
 logosdb_search(logosdb_t* db, const float* query, int dim, int top_k, char** errptr)
 {
@@ -812,6 +868,7 @@ logosdb_search(logosdb_t* db, const float* query, int dim, int top_k, char** err
     }
 
     std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, db->ef_search);
     std::string err;
     auto raw = db->index.search(query, top_k, err);
     if (!err.empty())
@@ -875,6 +932,7 @@ logosdb_search_result_t* logosdb_search_ts_range_ex(logosdb_t* db,
     }
 
     std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, db->ef_search);
     std::string err;
     // Fetch more candidates than needed to allow for filtering
     auto raw = db->index.search(query, candidate_k, err);
@@ -1308,8 +1366,15 @@ logosdb_search_result_t* logosdb_search_filtered(logosdb_t* db,
         db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
     }
+    int effective_ef = 0;
+    if (!resolve_effective_ef(db, f, &effective_ef, errptr))
+    {
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
 
     std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, effective_ef);
     std::string err;
     auto raw = search_filtered_locked(db, query, dim, top_k, f, err);
     if (!err.empty())
@@ -1378,9 +1443,16 @@ int logosdb_search_batch(logosdb_t* db,
         db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
         return -1;
     }
+    int effective_ef = 0;
+    if (!resolve_effective_ef(db, f, &effective_ef, errptr))
+    {
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
 
     const float nan_pad = std::numeric_limits<float>::quiet_NaN();
     std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, effective_ef);
     AllowBitmap batch_bmp;
     bool batch_explicit_allow = false;
     const AllowBitmap* batch_prepared = nullptr;
@@ -1712,6 +1784,7 @@ void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
     out->update_success = db->st_update_ok.load(std::memory_order_relaxed);
     out->update_failed = db->st_update_fail.load(std::memory_order_relaxed);
     out->sync_calls = db->st_sync.load(std::memory_order_relaxed);
+    out->ef_search = db->ef_search;
 }
 
 int logosdb_compact(const char* src_path, const char* dst_path, char** errptr)
@@ -2223,6 +2296,17 @@ int logosdb_l2_normalize(float* vec, int dim)
 /* C++ convenience wrappers */
 namespace logosdb
 {
+
+void DB::set_ef_search(int ef)
+{
+    char* err = nullptr;
+    if (logosdb_set_ef_search(db_, ef, &err) != 0)
+    {
+        std::string msg = err ? err : "unknown";
+        free(err);
+        throw std::runtime_error("logosdb_set_ef_search: " + msg);
+    }
+}
 
 std::vector<SearchHit>
 DB::search_filtered(const std::vector<float>& query, int top_k, const logosdb_id_filter_t& f)

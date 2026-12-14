@@ -637,6 +637,38 @@ describe('LogosDB Node.js', function() {
       db2.close();
       cleanup(db2Path);
     });
+
+    it('setEfSearch updates stats and per-query efSearch does not leak', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64, efSearch: 64 });
+      const q = randomUnitVector(8, 701);
+      db.put(randomUnitVector(8, 702));
+      db.setEfSearch(96);
+      assert.strictEqual(db.stats().ef_search, 96);
+      db.search(q, { k: 2, efSearch: 24 });
+      assert.strictEqual(db.stats().ef_search, 96);
+      db.close();
+    });
+
+    it('rejects invalid efSearch', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64 });
+      const q = randomUnitVector(8, 703);
+      assert.throws(() => db.setEfSearch(0), /ef_search/);
+      assert.throws(() => db.search(q, { k: 2, efSearch: 5000 }), /ef_search/);
+      db.close();
+    });
+
+    it('searchAsync supports efSearch filter options', async () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64 });
+      const q = randomUnitVector(8, 704);
+      db.put(q, 'target');
+      const sync = db.search(q, { k: 2, efSearch: 32 });
+      const asyncHits = await db.searchAsync(q, { k: 2, efSearch: 32 });
+      assert.strictEqual(sync[0].id, asyncHits[0].id);
+      db.close();
+    });
   });
 
   describe('Persistence', () => {

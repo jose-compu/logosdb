@@ -68,6 +68,7 @@ import {
   type FilterPredicate,
 } from './metadata-filter.js';
 import { loadQuotaConfig, checkVectorQuota, checkNsQuota } from './quota.js';
+import { parseEfSearch } from './search-limits.js';
 import { applyCli, readPackageVersion } from './cli.js';
 
 const cliMode = applyCli(process.argv.slice(2));
@@ -276,6 +277,11 @@ const TOOLS: Tool[] = [
           description:
             'Drop hits with score below this cutoff (compared to SearchHit.score). LogosDB ≥ 1.7.0.',
         },
+        ef_search: {
+          type: 'number',
+          description:
+            'Optional per-query HNSW search width (1..4096). Omit to use the namespace default beam.',
+        },
       },
       required: ['query', 'namespace'],
     },
@@ -309,6 +315,10 @@ const TOOLS: Tool[] = [
         min_score: {
           type: 'number',
           description: 'Drop hits with score below this cutoff',
+        },
+        ef_search: {
+          type: 'number',
+          description: 'Optional per-query HNSW search width (1..4096) applied to every query',
         },
         ts_from: { type: 'string', description: 'Optional inclusive lower bound (ISO 8601)' },
         ts_to: { type: 'string', description: 'Optional inclusive upper bound (ISO 8601)' },
@@ -675,6 +685,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const allow = parseIdList(args.allow, 'allow');
         const deny = parseIdList(args.deny, 'deny');
         const minScore = parseMinScore(args.min_score);
+        const efSearch = parseEfSearch(args.ef_search);
 
         // When hybrid or filter is active, fetch a larger candidate pool first.
         const needsPool = useHybrid || filter !== undefined;
@@ -706,16 +717,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           db = store.open(namespace, vec.length);
         }
 
-        // 1. ANN retrieval. Id allow/deny and min_score run inside the engine (1.7.0).
-        const useEngineFilter = allow !== undefined || deny !== undefined || minScore !== undefined;
-        let hits = useEngineFilter
+        // 1. ANN retrieval. Id allow/deny, min_score, and ef_search run inside the engine (1.7.0+).
+        const useEngineFilter =
+          allow !== undefined ||
+          deny !== undefined ||
+          minScore !== undefined ||
+          efSearch !== undefined;
+        const useFilteredAnn = useEngineFilter || (useTsWindow && efSearch !== undefined);
+        let hits = useFilteredAnn
           ? db.search(vec, {
-              k: annK,
+              k: useTsWindow ? tsCandidateK : annK,
               allow,
               deny,
               minScore,
-              tsFrom,
-              tsTo,
+              tsFrom: useTsWindow ? tsFrom : undefined,
+              tsTo: useTsWindow ? tsTo : undefined,
+              efSearch,
             })
           : useTsWindow
             ? db.searchTsRange(vec, { topK: annK, tsFrom, tsTo, candidateK: tsCandidateK })
@@ -776,6 +793,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           allow: allow ?? null,
           deny: deny ?? null,
           min_score: minScore ?? null,
+          ef_search: efSearch ?? null,
         });
       }
 
@@ -796,6 +814,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const allow = parseIdList(args.allow, 'allow');
         const deny = parseIdList(args.deny, 'deny');
         const minScore = parseMinScore(args.min_score);
+        const efSearch = parseEfSearch(args.ef_search);
         const tsFromRaw = args.ts_from != null ? String(args.ts_from).trim() : '';
         const tsToRaw = args.ts_to != null ? String(args.ts_to).trim() : '';
 
@@ -815,6 +834,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           allow,
           deny,
           minScore,
+          efSearch,
           tsFrom: tsFromRaw || undefined,
           tsTo: tsToRaw || undefined,
         });

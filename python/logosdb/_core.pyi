@@ -81,6 +81,7 @@ class DB:
         timestamp: str = "",
     ) -> int: ...
     def get(self, id: int) -> Row: ...
+    def set_ef_search(self, ef: int) -> None: ...
     def search(
         self,
         query: NDArray[np.float32],
@@ -92,6 +93,7 @@ class DB:
         ts_from: str = "",
         ts_to: str = "",
         skip_empty_ts: bool = False,
+        ef_search: Optional[int] = None,
     ) -> List[SearchHit]: ...
     def search_batch(
         self,
@@ -104,6 +106,7 @@ class DB:
         ts_from: str = "",
         ts_to: str = "",
         skip_empty_ts: bool = False,
+        ef_search: Optional[int] = None,
     ) -> Tuple[NDArray[np.uint64], NDArray[np.float32]]: ...
     def get_many(self, ids: NDArray[np.uint64]) -> NDArray[np.float32]: ...
     def search_ts_range(

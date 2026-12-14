@@ -104,6 +104,15 @@ class DB {
     return this._db.searchBatch(queries, k, filter || {});
   }
 
+  /**
+   * Set the stored HNSW query beam (1..4096).
+   * @param {number} ef
+   */
+  setEfSearch(ef) {
+    this._checkClosed();
+    this._db.setEfSearch(ef);
+  }
+
   getMany(ids) {
     this._checkClosed();
     const flat = this._db.getMany(ids);

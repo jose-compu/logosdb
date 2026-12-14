@@ -108,6 +108,7 @@ extern "C"
         uint64_t update_success;
         uint64_t update_failed;
         uint64_t sync_calls;
+        int ef_search; /* current HNSW query beam (see logosdb_set_ef_search) */
     } logosdb_stats_t;
 
     /* Snapshot counters and store health fields into *out (unchanged if db or out is NULL). */
@@ -223,6 +224,10 @@ extern "C"
     /* Current HNSW slot capacity (after any growth). 0 if db is NULL. */
     size_t logosdb_index_capacity(const logosdb_t* db);
 
+    /* Runtime HNSW query beam (1..LOGOSDB_EF_SEARCH_MAX). Not stored in the index file. */
+    int logosdb_set_ef_search(logosdb_t* db, int ef, char** errptr);
+
+#define LOGOSDB_EF_SEARCH_MAX 4096
 #define LOGOSDB_FILTER_MAX_K 4096
 #define LOGOSDB_SEARCH_BATCH_MAX_N 65536
 #define LOGOSDB_EXACT_SCAN_MAX_IDS 4096
@@ -238,6 +243,7 @@ extern "C"
         int skip_empty_ts;   /* 0 or 1. 0 matches today's ts filter */
         const char* ts_from; /* NULL or ISO-8601, inclusive */
         const char* ts_to;
+        int ef_search; /* 0 = database value; otherwise 1..LOGOSDB_EF_SEARCH_MAX */
     } logosdb_id_filter_t;
 
     void logosdb_id_filter_init(logosdb_id_filter_t* f);
@@ -639,6 +645,8 @@ class DB
      * Timestamp format: ISO 8601 strings (e.g., "2025-01-01T00:00:00Z").
      */
     size_t index_capacity() const { return logosdb_index_capacity(db_); }
+
+    void set_ef_search(int ef);
 
     std::vector<SearchHit> search_ts_range(const std::vector<float>& query,
                                            int top_k,

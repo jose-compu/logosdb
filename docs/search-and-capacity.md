@@ -10,12 +10,20 @@ This guide walks through id allow/deny lists, batch search padding, and HNSW slo
 | `LOGOSDB_SEARCH_BATCH_MAX_N` | 65536 | batch `n` (number of query vectors) |
 | `LOGOSDB_EXACT_SCAN_MAX_IDS` | 4096 | allow list at or under this size uses the exact scan |
 | `LOGOSDB_EXACT_SCAN_MAX_BYTES` | 10,000 KB | exact scan also when `n_allow * dim * 4` is within this |
+| `LOGOSDB_EF_SEARCH_MAX` | 4096 | `logosdb_set_ef_search` and per-query `ef_search` on `logosdb_id_filter_t` |
 
 The C API does **not** cap allow or deny array length at 4096. The MCP tools do (`MAX_ID_FILTER` in `mcp/src/index.ts`). An allow list larger than both exact-scan limits uses the HNSW walk once.
 
 `logosdb_search` and `logosdb_search_ts_range` have **no** `k` cap ([#172](https://github.com/jose-compu/logosdb/issues/172) tracks adding one).
 
 The default HNSW query beam (`ef_search`) is **1600** (was 50 before v1.10.0). Reopening an existing database picks up the new default; the value is not stored in the index file.
+
+### Per-query and runtime `ef_search`
+
+- **Runtime:** `logosdb_set_ef_search` / `db.set_ef_search` / `db.setEfSearch` updates the stored beam for subsequent searches. `stats()` / `stats.ef_search` reports the current value.
+- **Per call:** set `ef_search` on `logosdb_id_filter_t` (0 = use the database value). Python: `search(..., ef_search=200)`; Node: `search(q, { k: 10, efSearch: 200 })`. The effective beam is restored after each search; a per-call value does not leak into the next query.
+- **Bounds:** `ef_search` must be from **1** to `LOGOSDB_EF_SEARCH_MAX` (4096). Out-of-range values return an error (no clamping).
+- **Exact scan:** when an allow list triggers the exact-scan path (see table above), search scores every allowed id and **does not** use the HNSW beam; per-query `ef_search` has no effect on that path.
 
 ## SearchHit.score
 
