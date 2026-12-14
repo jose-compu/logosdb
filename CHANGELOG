@@ -1,6 +1,21 @@
 logosdb change log
 ==================
 
+1.10.0  (2026-12-14) — core / PyPI / npm `logosdb`
+--------------------------------------------------
+
+  * **#197 — Runtime `ef_search`.** `logosdb_set_ef_search`, per-query `ef_search` on filters (Python/Node/MCP), cap 4096. Default query beam **1600** after 100k×128 recall sweep (reopen picks up the new default; not stored in the index).
+  * **#198 — Stats capacity.** `stats()` / CLI / MCP `logosdb_info` add `index_capacity`, `grow_events`, `tombstone_ratio`, `compact_hint`, and `logosdb_stats_ex` with `LOGOSDB_STATS_V1_BYTES`.
+  * No on-disk format change.
+  * Ships with `logosdb-mcp-server` **1.4.10** (`logosdb` ^1.10.0). Codex plugin **0.3.3**.
+
+1.4.10  (2026-12-14) — `logosdb-mcp-server` only
+------------------------------------------------
+
+  * Optional `ef_search` on `logosdb_search` / `logosdb_search_batch`. `logosdb_info` returns full `stats`.
+  * Codex plugin 0.3.3 pins 1.4.10.
+  * Depend on `logosdb` **^1.10.0**.
+
 1.9.0  (2026-12-13) — core / PyPI / npm `logosdb`
 -------------------------------------------------
 
