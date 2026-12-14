@@ -2,7 +2,7 @@
 
 Local semantic memory for [Codex](https://developers.openai.com/codex). The plugin talks to [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) over stdio. Indexes and turn records stay on disk.
 
-Requires **logosdb-mcp-server 1.4.11** (LogosDB 1.7.0 search filters, batch get, structure-aware indexing, and Codex workspace roots). A global binary older than 1.4.11 is ignored.
+Requires **logosdb-mcp-server 1.4.12** (LogosDB 1.7.0 search filters, batch get, structure-aware indexing, and Codex workspace roots). A global binary older than 1.4.12 is ignored.
 
 ## What it indexes
 
@@ -25,11 +25,11 @@ Node.js 18 or newer and `bash`. The `logosdb` native addon is compiled on instal
 Install the server once before the first Codex session:
 
 ```bash
-npm install -g logosdb-mcp-server@1.4.11
-logosdb-mcp-server --version   # 1.4.11
+npm install -g logosdb-mcp-server@1.4.12
+logosdb-mcp-server --version   # 1.4.12
 ```
 
-Without a global install the wrapper falls back to `npx logosdb-mcp-server@1.4.11`. The first run then downloads and compiles for about 20 seconds. Codex does not wait for plugin MCP servers before the first model request, so the LogosDB tools are missing from that first turn.
+Without a global install the wrapper falls back to `npx logosdb-mcp-server@1.4.12`. The first run then downloads and compiles for about 20 seconds. Codex does not wait for plugin MCP servers before the first model request, so the LogosDB tools are missing from that first turn.
 
 ## Install in Codex
 

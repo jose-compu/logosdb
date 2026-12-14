@@ -1,6 +1,18 @@
 logosdb change log
 ==================
 
+1.12.0  (2026-12-14) — core / PyPI / npm `logosdb`
+--------------------------------------------------
+
+  * **#203 — Neuralese memory.** Optional vector-only rows stay as null or empty text at the API level. New databases can carry a **producer** tag in `{db_dir}/producer.json` (v1 JSON: `model_id`, `point`, `dim`, `dtype`). Open rejects a mismatched producer; legacy directories without the file open unchanged. `logosdb_compact` copies the sidecar when present. Wide embedding dims (2048/4096/8192) and fp16 at 4096 are exercised in doctest and bindings; synthetic wide recall bench reports **8192 bytes/record** for 4096-dim fp16 vectors ([#203](https://github.com/jose-compu/logosdb/issues/203)).
+    Adds optional `producer.json` sidecar; existing stores without it are unchanged. Codex plugin 0.3.5 pins logosdb-mcp-server 1.4.12.
+  * Ships with `logosdb-mcp-server` **1.4.12** (depends on `logosdb` ^1.12.0).
+
+1.4.12  (2026-12-14) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Depend on `logosdb` **^1.12.0** (npm publish workflow in `.github/workflows/publish.yml`).
+
 1.11.0  (2026-12-14) — core / PyPI / npm `logosdb`
 --------------------------------------------------
 

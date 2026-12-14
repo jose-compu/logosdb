@@ -1,6 +1,6 @@
 [![LogosDB MCP server](https://mcprush.com/badge/logosdb-mcp/card.svg)](https://mcprush.com/to/logosdb-mcp?ref=badge)
 
-[![LogosDB v1.11.0 release banner](assets/banners/linkedin-v1.11.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.11.0)
+[![LogosDB v1.12.0 release banner](assets/banners/linkedin-v1.12.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.12.0)
 
 [![CI](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/logosdb.svg)](https://pypi.org/project/logosdb/)
@@ -8,13 +8,13 @@
 
 LogosDB is an embedded vector database for agent memory and RAG. The C++ core stores vectors in mmap-backed files and searches them with HNSW (hnswlib). Python and Node bindings wrap the same on-disk format. The [`logosdb-mcp-server`](mcp/README.md) package adds a local MCP server for Claude Code, Codex, and other MCP clients.
 
-## Packages (release 1.11.0)
+## Packages (release 1.12.0)
 
 | Package | Version | Install |
 |---------|---------|---------|
-| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.11.0 | `pip install logosdb==1.11.0` |
-| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.11.0 | `npm install logosdb@1.11.0` |
-| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.11 | `npm install logosdb-mcp-server@1.4.11` |
+| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.12.0 | `pip install logosdb==1.12.0` |
+| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.12.0 | `npm install logosdb@1.12.0` |
+| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.12 | `npm install logosdb-mcp-server@1.4.12` |
 | [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.0.3 | `npm install n8n-nodes-logosdb@1.0.3` |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
@@ -24,6 +24,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
 ## Features
 
 - HNSW ANN search with cosine, inner product, or L2; optional timestamp and id filters, batch search, and hybrid lexical fusion.
+- Optional **Neuralese producer** tag (`producer.json`: model id, layer point, dim, dtype) on create/open; vector-only rows with null or empty text (1.12.0).
+- Wide embedding dims **2048 / 4096 / 8192** and fp16 at 4096; MCP `put_vectors` / `query_vectors` without an embedder (1.12.0).
 - Default HNSW `ef_search` is **1600** (tunable at runtime and per query, max **4096** via `logosdb_set_ef_search`); open and per-query search caps enforce documented limits (1.11.0).
 - Optional `max_text`, directory `exclusive` flock (`logosdb.lock`), and HNSW `random_seed` on new indexes (1.11.0).
 - `stats()` and `logosdb_stats_ex` expose row counts, `ef_search`, `index_capacity`, `grow_events`, `tombstone_ratio`, and `compact_hint`.
@@ -47,7 +49,7 @@ Local embeddings for examples and the MCP server use **MiniLM** (`sentence-trans
 Vectors are supplied by the caller (embedding step not included except in the optional MiniLM example below).
 
 ```bash
-pip install logosdb==1.11.0
+pip install logosdb==1.12.0
 ```
 
 ```python
@@ -72,7 +74,7 @@ print(f"score={hits[0].score:.4f} rows_live={stats['rows_live']}")
 Optional local MiniLM (downloads model weights on first run):
 
 ```bash
-pip install logosdb==1.11.0 sentence-transformers
+pip install logosdb==1.12.0 sentence-transformers
 ```
 
 ```python
@@ -100,7 +102,7 @@ More Python APIs (batch NDJSON, `compact`, integrations): [examples/python/](exa
 ## Node quickstart
 
 ```bash
-npm install logosdb@1.11.0
+npm install logosdb@1.12.0
 ```
 
 ```javascript
@@ -131,12 +133,16 @@ Details: [nodejs/README.md](nodejs/README.md).
 [`logosdb-mcp-server`](mcp/README.md) indexes files and text into namespaced databases on disk. Configure `.claude/mcp.json` (this repo ships an example) or run:
 
 ```bash
-npm install logosdb-mcp-server@1.4.11
+npm install logosdb-mcp-server@1.4.12
 ```
 
 Setup, tools, chunking, and embedding providers are documented in [mcp/README.md](mcp/README.md). Codex users: [plugins/codex-semantic-memory](plugins/codex-semantic-memory/README.md).
 
 ## Roadmap
+
+### **SHIPPED** [1.12.0](https://github.com/jose-compu/logosdb/releases/tag/v1.12.0) — minor — Neuralese memory
+
+  * [#203](https://github.com/jose-compu/logosdb/issues/203) optional `producer.json` sidecar, wide-dimension vectors, MCP neuralese put/query. `logosdb-mcp-server` **1.4.12**, Codex plugin **0.3.5**.
 
 ### **SHIPPED** [1.11.0](https://github.com/jose-compu/logosdb/releases/tag/v1.11.0) — minor — hardening
 

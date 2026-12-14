@@ -1,0 +1,23 @@
+{
+  "core_version": "1.12.0",
+  "mcp_version": "1.4.12",
+  "n8n_version": "1.0.3",
+  "date": "2026-12-14",
+  "prev_tag": "v1.11.0",
+  "release_kind": "Minor",
+  "issue": 203,
+  "issue_title": "Neuralese memory",
+  "title": "Neuralese memory: producer tag and vector-only rows",
+  "change_summary": "Optional vector-only rows stay as null or empty text at the API level. New databases can carry a **producer** tag in `{db_dir}/producer.json` (v1 JSON: `model_id`, `point`, `dim`, `dtype`). Open rejects a mismatched producer; legacy directories without the file open unchanged. `logosdb_compact` copies the sidecar when present. Wide embedding dims (2048/4096/8192) and fp16 at 4096 are exercised in doctest and bindings; synthetic wide recall bench reports **8192 bytes/record** for 4096-dim fp16 vectors ([#203](https://github.com/jose-compu/logosdb/issues/203)).",
+  "bindings_note": "Adds optional `producer.json` sidecar; existing stores without it are unchanged. Codex plugin 0.3.5 pins logosdb-mcp-server 1.4.12.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "Tag Neuralese producers on disk; put and query wide vectors without text.",
+  "highlights": [
+    {"name": "producer.json", "desc": "Stamp model id, layer point, dim, and dtype at create/open; mismatch fails fast."},
+    {"name": "Wide vectors", "desc": "2048/4096/8192 dims and fp16 at 4096; 8192 bytes/record on vectors.bin for fp16 4096."},
+    {"name": "MCP neuralese tools", "desc": "put_vectors and query_vectors for precomputed embeddings without an embedder."}
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb",
+  "accent": "#FF5A1F"
+}
