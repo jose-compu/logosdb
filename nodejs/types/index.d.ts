@@ -55,6 +55,8 @@ export interface DBOptions {
   maxText?: number;
   /** Exclusive directory lock for this process (default: false) */
   exclusive?: boolean;
+  /** HNSW construction RNG seed (default: 100; new index only) */
+  randomSeed?: number;
 }
 
 /**

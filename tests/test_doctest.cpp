@@ -2434,7 +2434,8 @@ TEST_SUITE("search_primitives")
     {
         std::ifstream in(file_path, std::ios::binary);
         REQUIRE(in.good());
-        return std::vector<char>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return std::vector<char>(std::istreambuf_iterator<char>(in),
+                                 std::istreambuf_iterator<char>());
     }
 
     static std::vector<uint64_t> random_seed_build_top_k(const std::string& path,

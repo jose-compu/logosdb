@@ -158,10 +158,10 @@ bool HnswIndex::open(const std::string& path, const HnswParams& params, std::str
     {
         impl_->space = create_space(impl_->distance_metric, params.dim);
         impl_->alg = new hnswlib::HierarchicalNSW<float>(impl_->space,
-                                                        params.max_elements,
-                                                        params.M,
-                                                        params.ef_construction,
-                                                        params.random_seed);
+                                                         params.max_elements,
+                                                         params.M,
+                                                         params.ef_construction,
+                                                         params.random_seed);
         impl_->alg->setEf(params.ef_search);
     }
     catch (const std::exception& e)
