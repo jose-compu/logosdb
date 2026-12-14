@@ -18,7 +18,6 @@ def test_open_ef_search_cap():
         assert not path.exists()
         db = logosdb.DB(str(path), dim=4, ef_search=4096)
         assert db.stats()["ef_search"] == 4096
-        db.close()
 
 
 def test_search_ts_range_candidate_k_cap():
@@ -31,4 +30,3 @@ def test_search_ts_range_candidate_k_cap():
             db.search_ts_range(v, top_k=3, candidate_k=100001)
         hits = db.search_ts_range(v, top_k=3, candidate_k=100000)
         assert len(hits) >= 1
-        db.close()
