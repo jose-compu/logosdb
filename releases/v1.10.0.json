@@ -1,0 +1,21 @@
+{
+  "core_version": "1.10.0",
+  "mcp_version": "1.4.10",
+  "n8n_version": "1.0.3",
+  "date": "2026-12-14",
+  "prev_tag": "v1.9.0",
+  "release_kind": "Minor",
+  "title": "Operability: ef_search and stats",
+  "change_summary": "Default HNSW `ef_search` is 1600 after a 100k-vector recall sweep. Set the beam at runtime or per query without reopening the database ([#197](https://github.com/jose-compu/logosdb/issues/197)). `stats()` and MCP `logosdb_info` report index capacity, growth events, tombstone ratio, and a compaction hint ([#198](https://github.com/jose-compu/logosdb/issues/198)).",
+  "bindings_note": "On-disk format unchanged. `ef_search` is capped at 4096 on new entry points. Codex plugin 0.3.3 pins logosdb-mcp-server 1.4.10.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "Tune recall per query. See capacity and tombstones in stats().",
+  "highlights": [
+    {"name": "Runtime ef_search", "desc": "Raise or lower the HNSW beam per call or with set_ef_search — no reopen."},
+    {"name": "Default ef_search 1600", "desc": "Library default matches measured recall on 100k×128 unfiltered search."},
+    {"name": "stats() capacity", "desc": "grow_events, index_capacity, tombstone_ratio, and compact_hint in one snapshot."},
+    {"name": "MCP ef_search", "desc": "Optional per-query beam on logosdb_search and logosdb_search_batch."}
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}
