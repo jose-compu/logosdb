@@ -41,11 +41,8 @@ static std::vector<float> JsValueToFloatVector(Napi::Env env, const Napi::Value&
     throw Napi::TypeError::New(env, "Expected Float32Array or number[]");
 }
 
-static bool ParseProducer(const Napi::Object& options,
-                          int dim,
-                          int dtype,
-                          logosdb_options_t* opts,
-                          Napi::Env env)
+static bool ParseProducer(
+    const Napi::Object& options, int dim, int dtype, logosdb_options_t* opts, Napi::Env env)
 {
     if (!options.Has("producer"))
         return true;
@@ -80,8 +77,7 @@ static bool ParseProducer(const Napi::Object& options,
     p.dtype = pdtype;
     if (logosdb_options_set_producer(opts, &p) != 0)
     {
-        Napi::TypeError::New(
-            env, "Invalid producer (dtype must be DTYPE_FLOAT32 or DTYPE_FLOAT16)")
+        Napi::TypeError::New(env, "Invalid producer (dtype must be DTYPE_FLOAT32 or DTYPE_FLOAT16)")
             .ThrowAsJavaScriptException();
         return false;
     }
@@ -637,13 +633,14 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             }
             if (options.Has("randomSeed"))
             {
-                random_seed = static_cast<size_t>(
-                    options.Get("randomSeed").As<Napi::Number>().Int64Value());
+                random_seed =
+                    static_cast<size_t>(options.Get("randomSeed").As<Napi::Number>().Int64Value());
             }
         }
 
-        Napi::Object options_obj =
-            (info.Length() > 1 && info[1].IsObject()) ? info[1].As<Napi::Object>() : Napi::Object::New(env);
+        Napi::Object options_obj = (info.Length() > 1 && info[1].IsObject())
+                                       ? info[1].As<Napi::Object>()
+                                       : Napi::Object::New(env);
 
         // Create options
         logosdb_options_t* opts = logosdb_options_create();

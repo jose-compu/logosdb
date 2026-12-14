@@ -257,9 +257,8 @@ bool VectorStorage::open(const std::string& path, int dim, StorageDtype dtype, s
     }
     file_size_ = (size_t)st.st_size;
 
-    if (file_size_ == 0)
+    auto write_initial_header = [&]() -> bool
     {
-        // Create new file with specified dtype
         header_ = {};
         header_.version = 2;
         header_.dim = (uint32_t)dim;
@@ -269,25 +268,34 @@ bool VectorStorage::open(const std::string& path, int dim, StorageDtype dtype, s
         if (!platform::file_truncate(fd_, sizeof(StorageHeader)))
         {
             err = std::string("ftruncate: ") + strerror(errno);
-            close();
             return false;
         }
         if (file_pwrite(fd_, &header_, sizeof(header_), 0) != static_cast<int64_t>(sizeof(header_)))
         {
             err = "failed to write header";
-            close();
             return false;
         }
         file_size_ = sizeof(StorageHeader);
-    }
-    else
+        return true;
+    };
+
+    if (file_size_ == 0)
     {
-        if (file_size_ < sizeof(StorageHeader))
+        if (!write_initial_header())
         {
-            err = "file too small for header";
             close();
             return false;
         }
+    }
+    else if (file_size_ < sizeof(StorageHeader))
+    {
+        err = "file too small for header";
+        close();
+        return false;
+    }
+    else
+    {
+        bool reinitialized_empty = false;
         if (file_pread(fd_, &header_, sizeof(header_), 0) != static_cast<int64_t>(sizeof(header_)))
         {
             err = "failed to read header";
@@ -296,9 +304,40 @@ bool VectorStorage::open(const std::string& path, int dim, StorageDtype dtype, s
         }
         if (header_.magic != 0x4C4F474F)
         {
-            err = "bad magic";
-            close();
-            return false;
+            if (file_size_ <= sizeof(StorageHeader) && header_.n_rows == 0)
+            {
+                if (!write_initial_header())
+                {
+                    close();
+                    return false;
+                }
+                reinitialized_empty = true;
+            }
+            else
+            {
+                err = "bad magic";
+                close();
+                return false;
+            }
+        }
+        else if (header_.n_rows == 0 && header_.dim == 0)
+        {
+            if (!write_initial_header())
+            {
+                close();
+                return false;
+            }
+            reinitialized_empty = true;
+        }
+
+        if (reinitialized_empty)
+        {
+            if (!reserve_mapping(file_size_, err))
+            {
+                close();
+                return false;
+            }
+            return true;
         }
 
         // Handle version compatibility
@@ -334,9 +373,17 @@ bool VectorStorage::open(const std::string& path, int dim, StorageDtype dtype, s
             close();
             return false;
         }
-        if (dim > 0 && header_.dim == 0)
+        if (dim > 0 && header_.dim == 0 && header_.n_rows == 0)
         {
             header_.dim = (uint32_t)dim;
+            header_.dtype = (uint32_t)dtype;
+            if (file_pwrite(fd_, &header_, sizeof(header_), 0) !=
+                static_cast<int64_t>(sizeof(header_)))
+            {
+                err = "failed to write header";
+                close();
+                return false;
+            }
         }
         // Validate n_rows against actual file size to detect corruption.
         size_t expected_size = 0;

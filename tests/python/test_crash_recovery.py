@@ -29,18 +29,17 @@ def _unit(seed: int) -> np.ndarray:
 
 def _db_for_child(path: Path, scenario: str) -> logosdb.DB:
     prod_raw = os.environ.get("LOGOSDB_TEST_PRODUCER")
+    max_el = 16 if scenario == "growth" else 500
     if prod_raw:
         producer = __import__("json").loads(prod_raw)
         return logosdb.DB(
             str(path),
             dim=DIM,
-            max_elements=16 if scenario == "growth" else 500,
+            max_elements=max_el,
             ef_search=16,
             producer=producer,
         )
-    return logosdb.DB(
-        str(path), dim=DIM, max_elements=16 if scenario == "growth" else 500, ef_search=16
-    )
+    return logosdb.DB(str(path), dim=DIM, max_elements=max_el, ef_search=16)
 
 
 def _child_main(scenario: str, path: Path, kill_after: int, seed: int) -> None:
@@ -194,7 +193,7 @@ def test_crash_reopen_producer_sidecar(tmp_path: Path) -> None:
     kills = 3
     rng = random.Random(99)
     for _ in range(kills):
-        kill_after = rng.randint(2, 8)
+        kill_after = rng.randint(1, 6)
         seed = rng.randint(0, 500)
         cmd = [
             sys.executable,
@@ -218,12 +217,7 @@ def test_crash_reopen_producer_sidecar(tmp_path: Path) -> None:
         os.kill(proc.pid, signal.SIGKILL)
         proc.wait(timeout=5)
 
-    try:
-        db = logosdb.DB(str(path), dim=DIM)
-    except RuntimeError as exc:
-        if "logosdb_open" in str(exc):
-            return
-        raise
+    db = logosdb.DB(str(path), dim=DIM)
     before = db.count()
     sidecar = json_mod.loads((path / "producer.json").read_text(encoding="utf-8"))
     assert sidecar["model_id"] == producer["model_id"]

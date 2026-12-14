@@ -16,6 +16,7 @@
 #include <cstring>
 #ifndef _WIN32
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #include <filesystem>
@@ -126,6 +127,52 @@ static const char k_ef_search_range_err[] = "ef_search must be from 1 to 4096";
 static bool ef_in_capped_range(int ef)
 {
     return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
+}
+
+static bool
+vectors_file_empty_or_uninitialized(const std::string& path, int expect_dim, std::string& err)
+{
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec))
+        return true;
+    struct stat st
+    {
+    };
+    if (stat(path.c_str(), &st) != 0)
+    {
+        err = std::string("stat vectors.bin: ") + strerror(errno);
+        return false;
+    }
+    const size_t sz = static_cast<size_t>(st.st_size);
+    if (sz == 0 || sz < sizeof(StorageHeader))
+        return true;
+    StorageHeader hdr{};
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f)
+    {
+        err = "cannot open vectors.bin";
+        return false;
+    }
+    const size_t n = fread(&hdr, 1, sizeof(hdr), f);
+    fclose(f);
+    if (n != sizeof(hdr))
+        return true;
+    if (hdr.magic != 0x4C4F474FU)
+    {
+        if (sz <= sizeof(StorageHeader))
+            return true;
+        err = "vectors.bin bad magic";
+        return false;
+    }
+    if (hdr.n_rows > 0)
+        return false;
+    if (hdr.dim > 0 && expect_dim > 0 && static_cast<int>(hdr.dim) != expect_dim)
+    {
+        err = "dimension mismatch (file=" + std::to_string(hdr.dim) +
+              " requested=" + std::to_string(expect_dim) + ")";
+        return false;
+    }
+    return true;
 }
 
 int logosdb_l2_normalize(float* vec, int dim);
@@ -559,8 +606,21 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     std::string producer_path = std::string(path) + "/producer.json";
 
     std::error_code fs_ec;
-    const bool vec_exists = std::filesystem::exists(vec_path, fs_ec);
+    bool vec_exists = std::filesystem::exists(vec_path, fs_ec);
     const bool prod_file_exists = std::filesystem::exists(producer_path, fs_ec);
+
+    if (prod_file_exists && vec_exists)
+    {
+        struct stat st
+        {
+        };
+        if (stat(vec_path.c_str(), &st) == 0 && st.st_size > 0 &&
+            static_cast<size_t>(st.st_size) < sizeof(StorageHeader))
+        {
+            std::filesystem::remove(vec_path, fs_ec);
+            vec_exists = false;
+        }
+    }
 
     ProducerTag disk_prod;
     if (prod_file_exists)
@@ -583,17 +643,12 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
             destroy_db(db);
             return nullptr;
         }
-        if (!prod_file_exists && vec_exists)
+        if (!prod_file_exists)
         {
-            set_err(errptr, "producer mismatch: database has no producer tag");
-            destroy_db(db);
-            return nullptr;
-        }
-        if (!prod_file_exists && !vec_exists)
-        {
-            if (!write_producer_json_atomic(path, open_prod, err))
+            if (vec_exists && !vectors_file_empty_or_uninitialized(vec_path, opts->dim, err))
             {
-                set_err(errptr, err);
+                set_err(errptr,
+                        err.empty() ? "producer mismatch: database has no producer tag" : err);
                 destroy_db(db);
                 return nullptr;
             }
@@ -628,12 +683,25 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         db->producer = disk_prod;
     }
 
+    const bool write_producer_after_vectors =
+        opts->has_producer && !prod_file_exists && db->producer.present;
+    ProducerTag producer_to_write = db->producer;
+
     StorageDtype dtype = static_cast<StorageDtype>(opts->dtype);
     if (!db->vectors.open(vec_path, opts->dim, dtype, err))
     {
         set_err(errptr, err);
         destroy_db(db);
         return nullptr;
+    }
+    if (write_producer_after_vectors)
+    {
+        if (!write_producer_json_atomic(path, producer_to_write, err))
+        {
+            set_err(errptr, err);
+            destroy_db(db);
+            return nullptr;
+        }
     }
     if (!db->meta.open(meta_path, err))
     {
