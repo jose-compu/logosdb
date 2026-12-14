@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_metadata, validate_user_text
 
 # LlamaIndex imports with graceful fallback
 try:
@@ -171,9 +172,11 @@ class LogosDBIndex(VectorStore):
 
             # Get text content
             text = node.get_content(metadata_mode=MetadataMode.NONE) if MetadataMode else str(node.text)
+            text = validate_user_text(text)
 
             # Extract timestamp from metadata if present
-            timestamp = node.metadata.get("timestamp", "") if node.metadata else ""
+            ts_raw = node.metadata.get("timestamp", "") if node.metadata else ""
+            timestamp = validate_metadata(str(ts_raw)) or ""
 
             # Insert into LogosDB
             row_id = self._db.put(

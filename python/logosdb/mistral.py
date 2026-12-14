@@ -12,6 +12,13 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import (
+    DEFAULT_HTTP_TIMEOUT_SEC,
+    http_raise_for_status,
+    validate_metadata,
+    validate_texts_batch,
+    validate_user_text,
+)
 
 
 class MistralVectorStore:
@@ -70,9 +77,9 @@ class MistralVectorStore:
                 "Content-Type": "application/json",
             },
             json={"model": self._model, "input": list(texts)},
-            timeout=30,
+            timeout=DEFAULT_HTTP_TIMEOUT_SEC,
         )
-        resp.raise_for_status()
+        http_raise_for_status(resp, provider="Mistral")
         payload = resp.json()
         data = payload.get("data", [])
         return [row["embedding"] for row in data]
@@ -86,6 +93,7 @@ class MistralVectorStore:
         if not texts:
             return []
 
+        texts = validate_texts_batch(texts)
         embeddings = self._request_embeddings(texts)
         if len(embeddings) != len(texts):
             raise RuntimeError("mistral embeddings count mismatch")
@@ -98,7 +106,8 @@ class MistralVectorStore:
 
             ts = ""
             if metadatas and i < len(metadatas):
-                ts = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts_raw = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts = validate_metadata(ts_raw) or ""
             rid = self._db.put(vec, text=text, timestamp=ts)
             ids.append(int(rid))
         return ids
@@ -107,6 +116,7 @@ class MistralVectorStore:
         """Search by query text."""
         if top_k <= 0:
             return []
+        query = validate_user_text(query, label="query")
         q = self._request_embeddings([query])[0]
         qvec = np.asarray(q, dtype=np.float32)
         if qvec.shape[0] != self._dim:
@@ -141,8 +151,8 @@ class MistralEmbeddingProvider:
                 "Content-Type": "application/json",
             },
             json={"model": self._model, "input": list(texts)},
-            timeout=30,
+            timeout=DEFAULT_HTTP_TIMEOUT_SEC,
         )
-        resp.raise_for_status()
+        http_raise_for_status(resp, provider="Mistral")
         payload = resp.json()
         return [row["embedding"] for row in payload.get("data", [])]

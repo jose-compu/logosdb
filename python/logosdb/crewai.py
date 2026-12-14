@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_collection_name, validate_metadata, validate_user_text
 
 
 class LogosDBKnowledgeSource:
@@ -25,7 +26,7 @@ class LogosDBKnowledgeSource:
     ) -> None:
         self._uri = uri
         self._dim = dim
-        self._collection = collection
+        self._collection = validate_collection_name(collection)
         self._db = DB(
             path=uri,
             dim=dim,
@@ -59,7 +60,8 @@ class LogosDBKnowledgeSource:
             if vec.ndim != 1 or vec.shape[0] != self._dim:
                 raise ValueError(f"expected embedding dim={self._dim}, got {vec.shape}")
             md = metadatas[i] if metadatas and i < len(metadatas) else {}
-            ts = str(md.get("timestamp", ""))
+            text = validate_user_text(text)
+            ts = validate_metadata(str(md.get("timestamp", ""))) or ""
             rid = self._db.put(vec, text=text, timestamp=ts)
             ids.append(int(rid))
         return ids

@@ -41,27 +41,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from ._safety import resolve_confined_path, validate_namespace, validate_user_text
 from .mistral import MistralVectorStore
-
-
-def _resolve_confined(raw_path: str, index_root: Optional[Path] = None) -> Path:
-    """Resolve *raw_path* to a real absolute path.
-
-    If *index_root* is set, the resolved path must be inside it (prevents
-    symlink escapes and path-traversal strings like ``../../sensitive``).
-    Raises ``ValueError`` on confinement violation.
-    """
-    target = Path(raw_path).expanduser().resolve()
-    if index_root is not None:
-        root = index_root.resolve()
-        try:
-            target.relative_to(root)
-        except ValueError:
-            raise ValueError(
-                f"Path '{target}' is outside the allowed index root '{root}'. "
-                "Set index_root=None to disable confinement (caller is responsible)."
-            )
-    return target
 
 
 # ---------------------------------------------------------------------------
@@ -161,10 +142,7 @@ class VibeMemory:
 
     @staticmethod
     def _validate_namespace(namespace: str) -> None:
-        if not re.fullmatch(r"[a-zA-Z0-9_\-\.]+", namespace):
-            raise ValueError(
-                f'Invalid namespace "{namespace}". Use [a-z A-Z 0-9 _ - .] only.'
-            )
+        validate_namespace(namespace)
 
     # ── Public API ───────────────────────────────────────────────────────────
 
@@ -191,7 +169,7 @@ class VibeMemory:
         """
         self._validate_namespace(namespace)
         store = self._store(namespace)
-        target = _resolve_confined(path, self._index_root)
+        target = resolve_confined_path(path, self._index_root)
         cs = chunk_size or self._chunk_size
         exts = set(extensions) if extensions else _DEFAULT_EXTENSIONS
         ts = datetime.now(timezone.utc).isoformat()
@@ -261,6 +239,7 @@ class VibeMemory:
             sorted by descending score.
         """
         self._validate_namespace(namespace)
+        query = validate_user_text(query, label="query")
         ns_path = self._root / namespace
         if not ns_path.exists():
             return []

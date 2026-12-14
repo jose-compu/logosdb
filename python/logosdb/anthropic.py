@@ -15,6 +15,13 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import (
+    DEFAULT_HTTP_TIMEOUT_SEC,
+    http_raise_for_status,
+    validate_metadata,
+    validate_texts_batch,
+    validate_user_text,
+)
 
 
 class AnthropicVectorStore:
@@ -88,9 +95,9 @@ class AnthropicVectorStore:
                     "temperature": 0,
                     "messages": [{"role": "user", "content": self._embed_prompt(t)}],
                 },
-                timeout=45,
+                timeout=DEFAULT_HTTP_TIMEOUT_SEC,
             )
-            resp.raise_for_status()
+            http_raise_for_status(resp, provider="Anthropic")
             payload = resp.json()
             raw_text = self._extract_text_content(payload.get("content", ""))
 
@@ -121,6 +128,7 @@ class AnthropicVectorStore:
     ) -> List[int]:
         if not texts:
             return []
+        texts = validate_texts_batch(texts)
         embeddings = self._request_embeddings(texts)
         if len(embeddings) != len(texts):
             raise RuntimeError("anthropic embeddings count mismatch")
@@ -130,7 +138,8 @@ class AnthropicVectorStore:
             vec = np.asarray(emb, dtype=np.float32)
             ts = ""
             if metadatas and i < len(metadatas):
-                ts = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts_raw = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts = validate_metadata(ts_raw) or ""
             rid = self._db.put(vec, text=text, timestamp=ts)
             ids.append(int(rid))
         return ids
@@ -138,6 +147,7 @@ class AnthropicVectorStore:
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         if top_k <= 0:
             return []
+        query = validate_user_text(query, label="query")
         q = self._request_embeddings([query])[0]
         qvec = np.asarray(q, dtype=np.float32)
         hits = self._db.search(qvec, top_k=top_k)

@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_collection_name, validate_metadata, validate_user_text
 
 
 class LogosDBVectorIndex:
@@ -29,7 +30,7 @@ class LogosDBVectorIndex:
     ) -> None:
         self._uri = uri
         self._dim = dim
-        self._index_name = index_name
+        self._index_name = validate_collection_name(index_name, label="index_name")
         self._db = DB(
             path=uri,
             dim=dim,
@@ -64,8 +65,9 @@ class LogosDBVectorIndex:
             vec = np.asarray(vector, dtype=np.float32)
             if vec.ndim != 1 or vec.shape[0] != self._dim:
                 raise ValueError(f"expected embedding dim={self._dim}, got {vec.shape}")
-            text = str(payload.get("text", payload.get("content", "")))
-            ts = str(payload.get("timestamp", ""))
+            raw_text = str(payload.get("text", payload.get("content", "")))
+            text = validate_user_text(raw_text) if raw_text else ""
+            ts = validate_metadata(str(payload.get("timestamp", ""))) or ""
             rid = self._db.put(vec, text=text, timestamp=ts)
             ids.append(int(rid))
         return ids

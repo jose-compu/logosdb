@@ -72,6 +72,13 @@ Security issues include but are not limited to:
 - **Cloud embeddings**: outbound requests use a wall-clock timeout (`EMBEDDING_FETCH_TIMEOUT_MS`,
   bounded). Prefer local embeddings when you do not want network calls.
 
+### Python integrations (`python/logosdb/`)
+
+Bundled framework adapters share validation in `python/logosdb/_safety.py` (namespace
+charset, text/metadata size and Unicode policy, confined paths for `vibe`, sanitized
+HTTP errors for OpenAI/Anthropic/Cohere/Mistral). See
+[docs/security-integrations.md](docs/security-integrations.md) for the per-module audit matrix.
+
 ## Disclosure Policy
 
 We follow a coordinated disclosure approach:

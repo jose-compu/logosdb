@@ -8,6 +8,13 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import (
+    DEFAULT_HTTP_TIMEOUT_SEC,
+    http_raise_for_status,
+    validate_metadata,
+    validate_texts_batch,
+    validate_user_text,
+)
 
 
 _OPENAI_MODEL_DIMS = {
@@ -66,9 +73,9 @@ class OpenAIVectorStore:
                 "Content-Type": "application/json",
             },
             json={"model": self._model, "input": list(texts)},
-            timeout=30,
+            timeout=DEFAULT_HTTP_TIMEOUT_SEC,
         )
-        resp.raise_for_status()
+        http_raise_for_status(resp, provider="OpenAI")
         payload = resp.json()
         return [row["embedding"] for row in payload.get("data", [])]
 
@@ -79,6 +86,7 @@ class OpenAIVectorStore:
     ) -> List[int]:
         if not texts:
             return []
+        texts = validate_texts_batch(texts)
         embeddings = self._request_embeddings(texts)
         if len(embeddings) != len(texts):
             raise RuntimeError("openai embeddings count mismatch")
@@ -90,7 +98,8 @@ class OpenAIVectorStore:
                 raise ValueError(f"expected embedding dim={self._dim}, got {vec.shape}")
             ts = ""
             if metadatas and i < len(metadatas):
-                ts = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts_raw = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts = validate_metadata(ts_raw) or ""
             rid = self._db.put(vec, text=text, timestamp=ts)
             ids.append(int(rid))
         return ids
@@ -98,6 +107,7 @@ class OpenAIVectorStore:
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         if top_k <= 0:
             return []
+        query = validate_user_text(query, label="query")
         q = self._request_embeddings([query])[0]
         qvec = np.asarray(q, dtype=np.float32)
         if qvec.shape[0] != self._dim:
