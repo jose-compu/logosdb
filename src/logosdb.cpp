@@ -58,7 +58,7 @@ struct logosdb_options_t
     size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 50;
+    int ef_search = 1600;
     int distance = 0; /* LOGOSDB_DIST_IP default */
     int dtype = 0;    /* LOGOSDB_DTYPE_FLOAT32 default */
 };

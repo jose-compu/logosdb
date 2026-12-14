@@ -33,7 +33,7 @@ class MistralVectorStore:
         max_elements: int = 1_000_000,
         ef_construction: int = 200,
         M: int = 16,
-        ef_search: int = 50,
+        ef_search: int = 1600,
     ) -> None:
         self._api_key = api_key or os.getenv("MISTRAL_API_KEY")
         if not self._api_key:
