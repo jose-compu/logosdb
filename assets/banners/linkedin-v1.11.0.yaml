@@ -1,0 +1,20 @@
+version: "1.11.0"
+title: "Hardening: caps, fuzz, flock"
+date: "2026-12-14"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "Safer search limits, optional text cap and flock, reproducible HNSW builds."
+highlights:
+  - name: "Search caps"
+    desc: "Hard limits on k, candidate_k, and ef_search match the public contract."
+  - name: "Fuzz harnesses"
+    desc: "Continuous fuzzing for parsers and filter structs catches malformed input early."
+  - name: "max_text + flock"
+    desc: "Optional metadata size limit and logosdb.lock exclusive open for embedders."
+  - name: "Adapter audit"
+    desc: "Python integrations validate namespaces and redact secrets in embedding errors."
+packages:
+  - { label: "PyPI logosdb",           version: "1.11.0" }
+  - { label: "npm logosdb",            version: "1.11.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.11" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"
