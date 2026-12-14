@@ -18,6 +18,7 @@ target_include_directories(nlohmann_json INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/t
 # Core library
 add_library(logosdb
     src/logosdb.cpp
+    src/line_parse.cpp
     src/storage.cpp
     src/metadata.cpp
     src/hnsw_index.cpp
@@ -91,10 +92,23 @@ if(LOGOSDB_BUILD_FUZZ)
                 "LOGOSDB_BUILD_FUZZ skipped: Apple Clang does not ship libFuzzer here. Use Linux + Clang (see CI)."
         )
     else()
+        set(_fuzz_flags -fsanitize=fuzzer-no-link,address -O1 -g)
+        set(_fuzz_link -fsanitize=fuzzer,address)
         add_executable(logosdb-fuzz-jsonl tools/fuzz_jsonl_metadata.cpp)
         target_link_libraries(logosdb-fuzz-jsonl PRIVATE nlohmann_json)
-        target_compile_options(logosdb-fuzz-jsonl PRIVATE -fsanitize=fuzzer-no-link,address -O1 -g)
-        target_link_options(logosdb-fuzz-jsonl PRIVATE -fsanitize=fuzzer,address)
+        target_compile_options(logosdb-fuzz-jsonl PRIVATE ${_fuzz_flags})
+        target_link_options(logosdb-fuzz-jsonl PRIVATE ${_fuzz_link})
+
+        macro(add_logosdb_fuzz name src)
+            add_executable(${name} ${src})
+            target_link_libraries(${name} PRIVATE logosdb)
+            target_compile_options(${name} PRIVATE ${_fuzz_flags})
+            target_link_options(${name} PRIVATE ${_fuzz_link})
+        endmacro()
+        add_logosdb_fuzz(logosdb-fuzz-ndjson tools/fuzz_ndjson_line.cpp)
+        add_logosdb_fuzz(logosdb-fuzz-meta tools/fuzz_meta_jsonl_line.cpp)
+        add_logosdb_fuzz(logosdb-fuzz-filter tools/fuzz_id_filter.cpp)
+        add_logosdb_fuzz(logosdb-fuzz-vectors-header tools/fuzz_vectors_header.cpp)
     endif()
 endif()
 
