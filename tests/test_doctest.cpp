@@ -1,5 +1,6 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
+#include "line_parse.h"
 
 #include <logosdb/logosdb.h>
 
@@ -2523,6 +2524,65 @@ TEST_SUITE("search_primitives")
             }
         }
         std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("parse_meta_jsonl_line helper")
+    {
+        using logosdb::internal::parse_meta_jsonl_line;
+        auto bad = parse_meta_jsonl_line("{");
+        CHECK(bad.ignored);
+        std::string big(1024 * 1024, 'x');
+        auto truncated = parse_meta_jsonl_line(std::string_view(big.data(), 256 * 1024));
+        CHECK(truncated.ignored);
+        auto tomb = parse_meta_jsonl_line(R"({"op":"del","id":0})");
+        CHECK(tomb.tombstone);
+        CHECK(tomb.del_id == 0);
+        CHECK(!tomb.ignored);
+    }
+
+    TEST_CASE("search_filtered null allow list error text")
+    {
+        std::string path = tmp_path("logosdb_test_null_allow");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4});
+        auto v = unit_vec(4, 7555);
+        db.put(v);
+        char* err = nullptr;
+        logosdb_id_filter_t f = make_filter();
+        f.n_allow = 3;
+        CHECK(logosdb_search_filtered(db.handle(), v.data(), 4, 1, &f, &err) == nullptr);
+        REQUIRE(err != nullptr);
+        CHECK(std::string(err).find("allow is NULL but n_allow > 0") != std::string::npos);
+        free(err);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("truncated vectors.bin rejected at open")
+    {
+        std::string path = tmp_path("logosdb_test_trunc_vec");
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directories(path);
+        {
+            std::ofstream out(path + "/vectors.bin", std::ios::binary);
+            std::string sixteen(16, '\0');
+            out.write(sixteen.data(), 16);
+        }
+        char* err = nullptr;
+        logosdb_options_t* o = logosdb_options_create();
+        logosdb_options_set_dim(o, 4);
+        logosdb_t* bad = logosdb_open(path.c_str(), o, &err);
+        logosdb_options_destroy(o);
+        CHECK(bad == nullptr);
+        REQUIRE(err != nullptr);
+        CHECK((std::string(err).find("too small") != std::string::npos ||
+               std::string(err).find("header") != std::string::npos));
+        free(err);
+
+        logosdb::DB good(tmp_path("logosdb_test_trunc_vec_good"), {.dim = 4});
+        good.put(unit_vec(4, 7556));
+        CHECK(good.count() == 1);
+        std::filesystem::remove_all(path);
+        std::filesystem::remove_all(tmp_path("logosdb_test_trunc_vec_good"));
     }
 
     TEST_CASE("search_filtered validation errors")

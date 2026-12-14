@@ -1,4 +1,5 @@
 #include "hnsw_index.h"
+#include "line_parse.h"
 #include "metadata.h"
 #include "platform.h"
 #include "storage.h"
@@ -2242,7 +2243,6 @@ int logosdb_import_ndjson(logosdb_t* db,
 
     std::string line;
     int n_in_chunk = 0;
-    std::vector<float> vec_buf;
     while (std::getline(f, line))
     {
         if (line.empty())
@@ -2253,31 +2253,15 @@ int logosdb_import_ndjson(logosdb_t* db,
         if (line.empty())
             continue;
 
-        nlohmann::json j;
-        try
+        NdjsonLine parsed = parse_ndjson_line(line, dim);
+        if (!parsed.ok)
         {
-            j = nlohmann::json::parse(line);
-        }
-        catch (const std::exception& e)
-        {
-            set_err(errptr, std::string("import_ndjson: parse error at line: ") + e.what());
+            set_err(errptr, std::string("import_ndjson: ") + parsed.error);
             return -1;
         }
-        if (!j.contains("vector") || !j["vector"].is_string())
-        {
-            set_err(errptr, "import_ndjson: missing or non-string 'vector' field");
-            return -1;
-        }
-        std::string b64 = j["vector"].get<std::string>();
-        std::string ebuf;
-        if (!base64_decode_floats(b64, dim, vec_buf, ebuf))
-        {
-            set_err(errptr, std::string("import_ndjson: ") + ebuf);
-            return -1;
-        }
-        chunk_vecs.insert(chunk_vecs.end(), vec_buf.begin(), vec_buf.end());
-        chunk_texts.push_back(j.value("text", std::string{}));
-        chunk_ts.push_back(j.value("timestamp", std::string{}));
+        chunk_vecs.insert(chunk_vecs.end(), parsed.vector.begin(), parsed.vector.end());
+        chunk_texts.push_back(std::move(parsed.text));
+        chunk_ts.push_back(std::move(parsed.timestamp));
         ++n_in_chunk;
 
         if (n_in_chunk >= chunk_size)
