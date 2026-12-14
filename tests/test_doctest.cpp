@@ -2285,8 +2285,8 @@ TEST_SUITE("search_primitives")
         CHECK(st.search_ts_success == 0);
 
         err = nullptr;
-        logosdb_search_result_t* ok_ck =
-            logosdb_search_ts_range_ex(db.handle(), q.data(), dim, 3, nullptr, nullptr, 100000, 0, &err);
+        logosdb_search_result_t* ok_ck = logosdb_search_ts_range_ex(
+            db.handle(), q.data(), dim, 3, nullptr, nullptr, 100000, 0, &err);
         CHECK(ok_ck != nullptr);
         logosdb_result_free(ok_ck);
 
