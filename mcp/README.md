@@ -368,7 +368,7 @@ Noted. I'll keep that in the "decisions" namespace for future sessions.
 | `logosdb_get_many` | `namespace`, `ids` | Fetch up to 32 live embeddings (`get_many`). Vectors only; use `logosdb_get` for text. |
 | `logosdb_delete` | `namespace`, `id?` **or** `query?`, `search_top_k?`, `match_rank?` | Delete by row id, or embed `query` and delete the `match_rank` hit (default 0) among `search_top_k` neighbors |
 
-Timestamp-filtered search matches the core library: when `ts_from` and/or `ts_to` are set, results are drawn from that window; `candidate_k` defaults to `10 × top_k` if omitted.
+Timestamp-filtered search matches the core library: when `ts_from` and/or `ts_to` are set, results are drawn from that window; `candidate_k` defaults to `10 × top_k` if omitted (1..100000). Hybrid or filter pools that would exceed 100000 candidates, or filtered `k` above 4096, return an error before embedding.
 
 ## Chunking strategies
 

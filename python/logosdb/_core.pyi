@@ -41,7 +41,7 @@ class DB:
         max_capacity: int = 0,
         ef_construction: int = 200,
         M: int = 16,
-        ef_search: int = 1600,
+        ef_search: int = 1600,  # 1..4096; out-of-range raises at open
         distance: int = 0,
         dtype: int = 0,
     ) -> None: ...

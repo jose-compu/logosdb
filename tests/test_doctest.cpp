@@ -2205,6 +2205,105 @@ TEST_SUITE("search_primitives")
         std::filesystem::remove_all(path);
     }
 
+    TEST_CASE("open rejects ef_search above LOGOSDB_EF_SEARCH_MAX")
+    {
+        std::string path = tmp_path("logosdb_test_ef_open");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+
+        {
+            char* err = nullptr;
+            logosdb_options_t* o = logosdb_options_create();
+            logosdb_options_set_dim(o, dim);
+            logosdb_options_set_ef_search(o, 4096);
+            logosdb_t* db = logosdb_open(path.c_str(), o, &err);
+            logosdb_options_destroy(o);
+            REQUIRE(db != nullptr);
+            logosdb_stats_t st{};
+            logosdb_stats(db, &st);
+            CHECK(st.ef_search == 4096);
+            logosdb_close(db);
+            std::filesystem::remove_all(path);
+        }
+
+        for (int bad : {4097, INT_MAX})
+        {
+            std::filesystem::remove_all(path);
+            char* err = nullptr;
+            logosdb_options_t* o = logosdb_options_create();
+            logosdb_options_set_dim(o, dim);
+            logosdb_options_set_ef_search(o, bad);
+            logosdb_t* db = logosdb_open(path.c_str(), o, &err);
+            logosdb_options_destroy(o);
+            CHECK(db == nullptr);
+            REQUIRE(err != nullptr);
+            CHECK(std::string(err).find("4096") != std::string::npos);
+            free(err);
+            CHECK(!std::filesystem::exists(path));
+        }
+
+        {
+            std::filesystem::remove_all(path);
+            char* err = nullptr;
+            logosdb_options_t* o = logosdb_options_create();
+            logosdb_options_set_dim(o, dim);
+            logosdb_options_set_ef_search(o, 0);
+            logosdb_t* db = logosdb_open(path.c_str(), o, &err);
+            logosdb_options_destroy(o);
+            REQUIRE(db != nullptr);
+            logosdb_stats_t st{};
+            logosdb_stats(db, &st);
+            CHECK(st.ef_search == 1600);
+            auto v = unit_vec(dim, 99001);
+            logosdb_search_result_t* sr = logosdb_search(db, v.data(), dim, 4097, &err);
+            CHECK(sr != nullptr);
+            logosdb_result_free(sr);
+            logosdb_close(db);
+            std::filesystem::remove_all(path);
+        }
+    }
+
+    TEST_CASE("search_ts_range rejects candidate_k 100001")
+    {
+        std::string path = tmp_path("logosdb_test_ck_cap");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim});
+        auto v = unit_vec(dim, 99002);
+        db.put(v, "x", "2020-01-01T00:00:00Z");
+        auto q = v;
+        char* err = nullptr;
+        logosdb_search_result_t* bad = logosdb_search_ts_range_ex(
+            db.handle(), q.data(), dim, 3, nullptr, nullptr, 100001, 0, &err);
+        CHECK(bad == nullptr);
+        REQUIRE(err != nullptr);
+        CHECK(std::string(err).find("LOGOSDB_CANDIDATE_K_MAX") != std::string::npos);
+        free(err);
+        logosdb_stats_t st{};
+        logosdb_stats(db.handle(), &st);
+        CHECK(st.search_ts_failed >= 1);
+        CHECK(st.search_ts_success == 0);
+
+        err = nullptr;
+        logosdb_search_result_t* ok_ck =
+            logosdb_search_ts_range_ex(db.handle(), q.data(), dim, 3, nullptr, nullptr, 100000, 0, &err);
+        CHECK(ok_ck != nullptr);
+        logosdb_result_free(ok_ck);
+
+        err = nullptr;
+        logosdb_search_result_t* def_ck =
+            logosdb_search_ts_range_ex(db.handle(), q.data(), dim, 3, nullptr, nullptr, 0, 0, &err);
+        CHECK(def_ck != nullptr);
+        logosdb_result_free(def_ck);
+
+        err = nullptr;
+        logosdb_search_result_t* big_top = logosdb_search(db.handle(), q.data(), dim, 5000, &err);
+        CHECK(big_top != nullptr);
+        logosdb_result_free(big_top);
+
+        std::filesystem::remove_all(path);
+    }
+
     TEST_CASE("logosdb_set_ef_search rejects out of range")
     {
         std::string path = tmp_path("logosdb_test_ef_range");

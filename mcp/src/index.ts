@@ -68,7 +68,7 @@ import {
   type FilterPredicate,
 } from './metadata-filter.js';
 import { loadQuotaConfig, checkVectorQuota, checkNsQuota } from './quota.js';
-import { parseEfSearch } from './search-limits.js';
+import { MAX_CANDIDATE_K, MAX_FILTER_K, parseCandidateK, parseEfSearch } from './search-limits.js';
 import { applyCli, readPackageVersion } from './cli.js';
 
 const cliMode = applyCli(process.argv.slice(2));
@@ -232,7 +232,7 @@ const TOOLS: Tool[] = [
         candidate_k: {
           type: 'number',
           description:
-            'Internal candidate pool size for timestamp-windowed or filter/hybrid search (default: 10 × top_k). Increase if recall is poor.',
+            'Internal candidate pool size for timestamp-windowed or filter/hybrid search (1..100000; default: 10 × top_k). Increase if recall is poor.',
         },
         hybrid: {
           type: 'boolean',
@@ -689,10 +689,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         // When hybrid or filter is active, fetch a larger candidate pool first.
         const needsPool = useHybrid || filter !== undefined;
+        const explicitCandidateK = parseCandidateK(args.candidate_k);
         let candidateK =
-          typeof args.candidate_k === 'number' && Number.isFinite(args.candidate_k)
-            ? Math.trunc(args.candidate_k)
-            : topK * 10;
+          explicitCandidateK !== undefined ? explicitCandidateK : topK * 10;
         if (candidateK < topK) candidateK = topK * 10;
         // Number of ANN results to retrieve before re-ranking / filtering.
         const annK = needsPool ? candidateK : topK;
@@ -700,6 +699,23 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         // so the timestamp filter has room to reject candidates.  When needsPool is active
         // annK == candidateK, so multiply by 10; otherwise use candidateK as-is.
         const tsCandidateK = needsPool ? annK * 10 : candidateK;
+
+        const useEngineFilter =
+          allow !== undefined ||
+          deny !== undefined ||
+          minScore !== undefined ||
+          efSearch !== undefined;
+        const useFilteredAnn = useEngineFilter || (useTsWindow && efSearch !== undefined);
+
+        if (tsCandidateK > MAX_CANDIDATE_K) {
+          throw new Error('candidate_k pool exceeds 100000');
+        }
+        if (useFilteredAnn) {
+          const filteredK = useTsWindow ? tsCandidateK : annK;
+          if (filteredK > MAX_FILTER_K) {
+            throw new Error('filtered k exceeds 4096');
+          }
+        }
 
         if (!namespace) throw new Error('"namespace" is required');
 
@@ -718,12 +734,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
 
         // 1. ANN retrieval. Id allow/deny, min_score, and ef_search run inside the engine (1.7.0+).
-        const useEngineFilter =
-          allow !== undefined ||
-          deny !== undefined ||
-          minScore !== undefined ||
-          efSearch !== undefined;
-        const useFilteredAnn = useEngineFilter || (useTsWindow && efSearch !== undefined);
         let hits = useFilteredAnn
           ? db.search(vec, {
               k: useTsWindow ? tsCandidateK : annK,

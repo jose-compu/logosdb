@@ -244,6 +244,7 @@ extern "C"
 
 #define LOGOSDB_EF_SEARCH_MAX 4096
 #define LOGOSDB_FILTER_MAX_K 4096
+#define LOGOSDB_CANDIDATE_K_MAX 100000
 #define LOGOSDB_SEARCH_BATCH_MAX_N 65536
 #define LOGOSDB_EXACT_SCAN_MAX_IDS 4096
 #define LOGOSDB_EXACT_SCAN_MAX_BYTES (10000u * 1024u) /* 10,000 KB */
@@ -390,7 +391,7 @@ struct Options
     size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 1600;
+    int ef_search = 1600; /* 1 .. LOGOSDB_EF_SEARCH_MAX; out-of-range fails at open */
     int distance = LOGOSDB_DIST_IP;    /* IP, COSINE, or L2 */
     int dtype = LOGOSDB_DTYPE_FLOAT32; /* FLOAT32, FLOAT16, or INT8 */
 };
@@ -671,7 +672,26 @@ class DB
                                            bool skip_empty_ts = false)
     {
         char* err = nullptr;
-        int ck = candidate_k > 0 ? candidate_k : top_k * 10;
+        if (candidate_k > LOGOSDB_CANDIDATE_K_MAX)
+            throw std::runtime_error("candidate_k exceeds LOGOSDB_CANDIDATE_K_MAX");
+        int ck;
+        if (candidate_k > 0)
+        {
+            ck = candidate_k;
+        }
+        else
+        {
+            ck = top_k * 10;
+            if (top_k <= LOGOSDB_CANDIDATE_K_MAX)
+            {
+                if (ck > LOGOSDB_CANDIDATE_K_MAX)
+                    ck = LOGOSDB_CANDIDATE_K_MAX;
+            }
+            else
+            {
+                ck = top_k;
+            }
+        }
         logosdb_search_result_t* r =
             logosdb_search_ts_range_ex(db_,
                                        query.data(),

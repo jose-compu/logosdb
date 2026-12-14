@@ -1022,9 +1022,26 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             }
         }
 
-        if (candidate_k < top_k)
+        if (candidate_k > static_cast<int>(LOGOSDB_CANDIDATE_K_MAX))
         {
-            candidate_k = top_k * 10;  // Default 10x
+            throw Napi::Error::New(env, "candidate_k exceeds LOGOSDB_CANDIDATE_K_MAX");
+        }
+        if (candidate_k <= 0)
+        {
+            candidate_k = top_k * 10;
+            if (top_k <= static_cast<int>(LOGOSDB_CANDIDATE_K_MAX))
+            {
+                if (candidate_k > static_cast<int>(LOGOSDB_CANDIDATE_K_MAX))
+                    candidate_k = static_cast<int>(LOGOSDB_CANDIDATE_K_MAX);
+            }
+            else
+            {
+                candidate_k = top_k;
+            }
+        }
+        else if (candidate_k < top_k)
+        {
+            candidate_k = top_k;
         }
 
         char* err = nullptr;

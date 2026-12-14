@@ -60,7 +60,7 @@ class LogosDBVectorStore(VectorStore):
         max_elements: Maximum capacity of the vector store (default: 1,000,000).
         ef_construction: HNSW build-time search width (default: 200).
         M: HNSW graph out-degree (default: 16).
-        ef_search: HNSW query-time search width (default: 1600).
+        ef_search: HNSW query-time search width (default: 1600). Out of range, ``DB()`` raises.
         use_cosine: Use cosine similarity instead of inner product.
                      When True, vectors are automatically L2-normalized.
     """
