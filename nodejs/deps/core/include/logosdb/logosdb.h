@@ -391,7 +391,7 @@ struct Options
     size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 1600; /* 1 .. LOGOSDB_EF_SEARCH_MAX; out-of-range fails at open */
+    int ef_search = 1600;              /* 1 .. LOGOSDB_EF_SEARCH_MAX; out-of-range fails at open */
     int distance = LOGOSDB_DIST_IP;    /* IP, COSINE, or L2 */
     int dtype = LOGOSDB_DTYPE_FLOAT32; /* FLOAT32, FLOAT16, or INT8 */
 };

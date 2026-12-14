@@ -1,5 +1,7 @@
 #include "metadata.h"
 
+#include "line_parse.h"
+
 #include <fcntl.h>
 #include <sys/types.h>
 
@@ -52,22 +54,13 @@ bool MetadataStore::open(const std::string& path, std::string& err)
             if (line.empty())
                 continue;
 
-            // Try to parse as JSON
-            json j;
-            try
-            {
-                j = json::parse(line);
-            }
-            catch (const json::exception& e)
-            {
-                // Invalid JSON line - skip but don't fail
+            MetaLine ml = parse_meta_jsonl_line(line);
+            if (ml.ignored)
                 continue;
-            }
 
-            // Tombstone record: {"op":"del","id":N}
-            if (j.contains("op") && j["op"] == "del" && j.contains("id"))
+            if (ml.tombstone)
             {
-                uint64_t id = j["id"].get<uint64_t>();
+                uint64_t id = ml.del_id;
                 if (id < rows_.size() && !rows_[id].deleted)
                 {
                     rows_[id].deleted = true;
@@ -76,16 +69,9 @@ bool MetadataStore::open(const std::string& path, std::string& err)
                 continue;
             }
 
-            // Data row: {"text":"...","ts":"..."}
             MetaRow r;
-            if (j.contains("text"))
-            {
-                r.text = j["text"].get<std::string>();
-            }
-            if (j.contains("ts"))
-            {
-                r.timestamp = j["ts"].get<std::string>();
-            }
+            r.text = std::move(ml.text);
+            r.timestamp = std::move(ml.timestamp);
             rows_.push_back(std::move(r));
         }
     }

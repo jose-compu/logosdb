@@ -10,6 +10,7 @@
         "deps/core/src/logosdb.cpp",
         "deps/core/src/storage.cpp",
         "deps/core/src/metadata.cpp",
+        "deps/core/src/line_parse.cpp",
         "deps/core/src/hnsw_index.cpp",
         "deps/core/src/wal.cpp",
         "deps/core/src/platform.cpp"
