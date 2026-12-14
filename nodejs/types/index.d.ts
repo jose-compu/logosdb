@@ -45,7 +45,7 @@ export interface DBOptions {
   efConstruction?: number;
   /** HNSW M parameter (default: 16) */
   M?: number;
-  /** HNSW search parameter (default: 50) */
+  /** HNSW search parameter (default: 1600) */
   efSearch?: number;
   /** Distance metric (default: DIST_IP) */
   distance?: number;

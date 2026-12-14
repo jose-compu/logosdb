@@ -128,7 +128,7 @@ PYBIND11_MODULE(_core, m)
              py::arg("max_capacity") = 0,
              py::arg("ef_construction") = 200,
              py::arg("M") = 16,
-             py::arg("ef_search") = 50,
+             py::arg("ef_search") = 1600,
              py::arg("distance") = LOGOSDB_DIST_IP,
              py::arg("dtype") = LOGOSDB_DTYPE_FLOAT32,
              R"doc(Open or create a database at `path`.
@@ -140,7 +140,7 @@ Args:
     max_capacity: optional hard slot cap (0 = unlimited; not persisted on disk).
     ef_construction: HNSW build-time search width (default 200).
     M: HNSW graph out-degree (default 16).
-    ef_search: HNSW query-time search width (default 50).
+    ef_search: HNSW query-time search width (default 1600).
     distance: distance metric (DIST_IP, DIST_COSINE, or DIST_L2; default DIST_IP).
     dtype: on-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, or DTYPE_INT8; default DTYPE_FLOAT32).
            Must match when reopening an existing database.

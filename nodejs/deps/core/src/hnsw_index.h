@@ -26,7 +26,7 @@ struct HnswParams
     size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 50;
+    int ef_search = 1600;
     int distance = DIST_IP; /* DIST_IP, DIST_COSINE, or DIST_L2 */
 };
 

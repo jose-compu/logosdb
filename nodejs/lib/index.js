@@ -49,7 +49,7 @@ class DB {
    * @param {number} [options.maxElements=1000000] - Maximum capacity
    * @param {number} [options.efConstruction=200] - HNSW construction parameter
    * @param {number} [options.M=16] - HNSW M parameter
-   * @param {number} [options.efSearch=50] - HNSW search parameter
+   * @param {number} [options.efSearch=1600] - HNSW search parameter
    * @param {number} [options.distance=DIST_IP] - Distance metric (DIST_IP, DIST_COSINE, DIST_L2)
    * @param {number} [options.dtype=DTYPE_FLOAT32] - On-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, DTYPE_INT8)
    */

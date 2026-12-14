@@ -15,6 +15,8 @@ The C API does **not** cap allow or deny array length at 4096. The MCP tools do 
 
 `logosdb_search` and `logosdb_search_ts_range` have **no** `k` cap ([#172](https://github.com/jose-compu/logosdb/issues/172) tracks adding one).
 
+The default HNSW query beam (`ef_search`) is **1600** (was 50 before v1.10.0). Reopening an existing database picks up the new default; the value is not stored in the index file.
+
 ## SearchHit.score
 
 Per the public header ([#142](https://github.com/jose-compu/logosdb/issues/142)):
