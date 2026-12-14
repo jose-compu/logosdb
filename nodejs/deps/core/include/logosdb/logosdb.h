@@ -108,19 +108,19 @@ extern "C"
         uint64_t update_success;
         uint64_t update_failed;
         uint64_t sync_calls;
-        int ef_search; /* current HNSW query beam (see logosdb_set_ef_search) */
         uint64_t index_capacity;
-        uint64_t max_capacity; /* 0 = no hard cap (open-time option for this process) */
+        uint64_t max_capacity;   /* 0 = none; open-time option, not stored */
         uint64_t grow_events;
         uint64_t last_grow_ms;
-        double tombstone_ratio; /* tombstones / rows_total, 0 when rows_total is 0 */
-        int compact_hint;       /* 1 when tombstone_ratio > 0.3 (rule of thumb only) */
+        double tombstone_ratio;  /* tombstones / rows_total, 0 when rows_total is 0 */
+        int compact_hint;        /* 1 when tombstone_ratio > 0.3 */
+        int ef_search;           /* stored beam, not a per-query override */
     } logosdb_stats_t;
 
-    /* Byte size of the full stats struct (pass to logosdb_stats_ex for every field). */
-#define LOGOSDB_STATS_V1_BYTES ((size_t)sizeof(logosdb_stats_t))
-    /* Through sync_calls only (#82 layout, before ef_search and capacity fields). */
-#define LOGOSDB_STATS_V0_BYTES ((size_t)offsetof(logosdb_stats_t, ef_search))
+    /* 1.9.0 callers: pass this to logosdb_stats_ex to avoid writing capacity fields. */
+#define LOGOSDB_STATS_V1_BYTES ((size_t)offsetof(logosdb_stats_t, index_capacity))
+    /* Alias for LOGOSDB_STATS_V1_BYTES. */
+#define LOGOSDB_STATS_V0_BYTES LOGOSDB_STATS_V1_BYTES
 
     /* Snapshot counters and store health into *out. Only writes fields that fit in out_bytes.
      * Returns 0 on success, -1 if db or out is NULL or out_bytes is 0. */

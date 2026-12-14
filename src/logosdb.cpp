@@ -1758,9 +1758,6 @@ static bool peek_index_distance_metric(const std::string& meta_path, int& distan
     return true;
 }
 
-static constexpr size_t k_stats_through_sync =
-    offsetof(logosdb_stats_t, ef_search); /* #82 fields through sync_calls */
-
 int logosdb_stats_ex(const logosdb_t* db, logosdb_stats_t* out, size_t out_bytes)
 {
     if (!db || !out || out_bytes == 0)
@@ -1792,11 +1789,8 @@ int logosdb_stats_ex(const logosdb_t* db, logosdb_stats_t* out, size_t out_bytes
     out->update_failed = db->st_update_fail.load(std::memory_order_relaxed);
     out->sync_calls = db->st_sync.load(std::memory_order_relaxed);
 
-    if (out_bytes <= k_stats_through_sync)
+    if (out_bytes <= LOGOSDB_STATS_V1_BYTES)
         return 0;
-
-    if (out_bytes >= offsetof(logosdb_stats_t, ef_search) + sizeof(out->ef_search))
-        out->ef_search = db->ef_search;
 
     const double tombstone_ratio =
         rows_total > 0 ? static_cast<double>(tombstones) / static_cast<double>(rows_total) : 0.0;
@@ -1813,6 +1807,8 @@ int logosdb_stats_ex(const logosdb_t* db, logosdb_stats_t* out, size_t out_bytes
         out->tombstone_ratio = tombstone_ratio;
     if (out_bytes >= offsetof(logosdb_stats_t, compact_hint) + sizeof(out->compact_hint))
         out->compact_hint = tombstone_ratio > 0.3 ? 1 : 0;
+    if (out_bytes >= offsetof(logosdb_stats_t, ef_search) + sizeof(out->ef_search))
+        out->ef_search = db->ef_search;
 
     return 0;
 }

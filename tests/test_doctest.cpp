@@ -2547,14 +2547,25 @@ TEST_SUITE("stats_capacity")
         logosdb_stats_t full{};
         REQUIRE(logosdb_stats_ex(db.handle(), &full, LOGOSDB_STATS_V1_BYTES) == 0);
         CHECK(full.grow_events == 0);
-        CHECK(full.index_capacity == 16);
+        CHECK(full.index_capacity == 0);
+        CHECK(full.ef_search == 0);
+        logosdb_stats_t all{};
+        REQUIRE(logosdb_stats_ex(db.handle(), &all, sizeof(all)) == 0);
+        CHECK(all.index_capacity == 16);
 
-        alignas(logosdb_stats_t) unsigned char legacy[LOGOSDB_STATS_V0_BYTES];
+        alignas(logosdb_stats_t) unsigned char legacy[LOGOSDB_STATS_V1_BYTES + 16];
         std::memset(legacy, 0xFF, sizeof(legacy));
-        logosdb_stats_t* partial = reinterpret_cast<logosdb_stats_t*>(legacy);
-        REQUIRE(logosdb_stats_ex(db.handle(), partial, LOGOSDB_STATS_V0_BYTES) == 0);
-        CHECK(partial->rows_total == 1);
-        CHECK(partial->sync_calls == 0);
+        REQUIRE(logosdb_stats_ex(db.handle(),
+                                 reinterpret_cast<logosdb_stats_t*>(legacy),
+                                 LOGOSDB_STATS_V1_BYTES) == 0);
+        uint64_t rows_total = 0;
+        uint64_t sync_calls = UINT64_MAX;
+        std::memcpy(&rows_total, legacy + offsetof(logosdb_stats_t, rows_total), sizeof(rows_total));
+        std::memcpy(
+            &sync_calls, legacy + offsetof(logosdb_stats_t, sync_calls), sizeof(sync_calls));
+        CHECK(rows_total == 1);
+        CHECK(sync_calls == 0);
+        CHECK(static_cast<unsigned char>(legacy[LOGOSDB_STATS_V1_BYTES]) == 0xFF);
         std::filesystem::remove_all(path);
     }
 }
