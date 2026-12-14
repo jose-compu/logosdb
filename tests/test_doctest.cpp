@@ -2560,7 +2560,8 @@ TEST_SUITE("stats_capacity")
                                  LOGOSDB_STATS_V1_BYTES) == 0);
         uint64_t rows_total = 0;
         uint64_t sync_calls = UINT64_MAX;
-        std::memcpy(&rows_total, legacy + offsetof(logosdb_stats_t, rows_total), sizeof(rows_total));
+        std::memcpy(
+            &rows_total, legacy + offsetof(logosdb_stats_t, rows_total), sizeof(rows_total));
         std::memcpy(
             &sync_calls, legacy + offsetof(logosdb_stats_t, sync_calls), sizeof(sync_calls));
         CHECK(rows_total == 1);

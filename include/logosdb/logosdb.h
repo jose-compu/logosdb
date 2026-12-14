@@ -109,12 +109,12 @@ extern "C"
         uint64_t update_failed;
         uint64_t sync_calls;
         uint64_t index_capacity;
-        uint64_t max_capacity;   /* 0 = none; open-time option, not stored */
+        uint64_t max_capacity; /* 0 = none; open-time option, not stored */
         uint64_t grow_events;
         uint64_t last_grow_ms;
-        double tombstone_ratio;  /* tombstones / rows_total, 0 when rows_total is 0 */
-        int compact_hint;        /* 1 when tombstone_ratio > 0.3 */
-        int ef_search;           /* stored beam, not a per-query override */
+        double tombstone_ratio; /* tombstones / rows_total, 0 when rows_total is 0 */
+        int compact_hint;       /* 1 when tombstone_ratio > 0.3 */
+        int ef_search;          /* stored beam, not a per-query override */
     } logosdb_stats_t;
 
     /* 1.9.0 callers: pass this to logosdb_stats_ex to avoid writing capacity fields. */
