@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(logosdb VERSION 1.5.1 LANGUAGES CXX)
+project(logosdb VERSION 1.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,28 @@ if(APPLE)
     # No extra link flags needed for mmap on macOS
 elseif(UNIX)
     target_link_libraries(logosdb PRIVATE pthread)
+endif()
+
+set(LOGOSDB_SANITIZE "" CACHE STRING "Sanitizers for logosdb and dependents, e.g. address,undefined. Empty disables.")
+if(LOGOSDB_SANITIZE)
+    target_compile_options(logosdb PUBLIC
+        -fsanitize=${LOGOSDB_SANITIZE}
+        -fno-omit-frame-pointer
+        -fno-sanitize-recover=address,undefined)
+    target_link_options(logosdb PUBLIC -fsanitize=${LOGOSDB_SANITIZE})
+    # Vendored hnswlib (header-only templates in this TU): no ASan/UBSan here; rest of logosdb stays sanitized.
+    set(_hnsw_san_off "")
+    if(LOGOSDB_SANITIZE MATCHES "address")
+        list(APPEND _hnsw_san_off "address")
+    endif()
+    if(LOGOSDB_SANITIZE MATCHES "undefined")
+        list(APPEND _hnsw_san_off "undefined")
+    endif()
+    if(_hnsw_san_off)
+        string(REPLACE ";" "," _hnsw_san_csv "${_hnsw_san_off}")
+        set_source_files_properties(src/hnsw_index.cpp PROPERTIES
+            COMPILE_OPTIONS "-fno-sanitize=${_hnsw_san_csv}")
+    endif()
 endif()
 
 if(LOGOSDB_BUILD_TOOLS)

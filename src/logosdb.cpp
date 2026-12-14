@@ -8,12 +8,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -31,6 +33,7 @@ struct logosdb_t
     WriteAheadLog wal;
     std::mutex mu;
     int dim = 0;
+    size_t max_capacity = 0;
     int distance = LOGOSDB_DIST_IP;
     int dtype = LOGOSDB_DTYPE_FLOAT32;
     std::atomic<uint64_t> st_put_ok{0};
@@ -46,15 +49,17 @@ struct logosdb_t
     std::atomic<uint64_t> st_update_ok{0};
     std::atomic<uint64_t> st_update_fail{0};
     std::atomic<uint64_t> st_sync{0};
+    int ef_search = 1600;
 };
 
 struct logosdb_options_t
 {
     int dim = 0;
     size_t max_elements = 1000000;
+    size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 50;
+    int ef_search = 1600;
     int distance = 0; /* LOGOSDB_DIST_IP default */
     int dtype = 0;    /* LOGOSDB_DTYPE_FLOAT32 default */
 };
@@ -90,6 +95,8 @@ static void set_err(char** errptr, const std::string& msg)
     }
 }
 
+int logosdb_l2_normalize(float* vec, int dim);
+
 /* ── Options ───────────────────────────────────────────────────────── */
 
 logosdb_options_t* logosdb_options_create(void)
@@ -111,6 +118,12 @@ void logosdb_options_set_max_elements(logosdb_options_t* o, size_t n)
 {
     if (o && n > 0)
         o->max_elements = n;
+}
+
+void logosdb_options_set_max_capacity(logosdb_options_t* o, size_t n)
+{
+    if (o)
+        o->max_capacity = n;
 }
 void logosdb_options_set_ef_construction(logosdb_options_t* o, int e)
 {
@@ -183,9 +196,12 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         return nullptr;
     }
 
+    db->max_capacity = opts->max_capacity;
+
     HnswParams hp;
     hp.dim = opts->dim;
     hp.max_elements = opts->max_elements;
+    hp.max_capacity = opts->max_capacity;
     hp.ef_construction = opts->ef_construction;
     hp.M = opts->M;
     hp.ef_search = opts->ef_search;
@@ -197,6 +213,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         delete db;
         return nullptr;
     }
+    db->ef_search = opts->ef_search;
 
     // Open WAL and replay any pending entries for atomic recovery.
     if (!db->wal.open(wal_path, err))
@@ -366,6 +383,13 @@ uint64_t logosdb_put(logosdb_t* db,
     std::lock_guard<std::mutex> lock(db->mu);
     std::string err;
 
+    if (!db->index.reserve(1, err))
+    {
+        set_err(errptr, err);
+        db->st_put_fail.fetch_add(1, std::memory_order_relaxed);
+        return UINT64_MAX;
+    }
+
     // Compute expected row id before writing
     uint64_t expected_id = db->vectors.n_rows();
 
@@ -468,6 +492,13 @@ int logosdb_put_batch(logosdb_t* db,
     {
         int this_chunk = std::min(chunk, n - processed);
         uint64_t start_expected_id = db->vectors.n_rows();
+
+        if (!db->index.reserve(static_cast<size_t>(this_chunk), err))
+        {
+            set_err(errptr, err);
+            db->st_put_batch_fail.fetch_add(1, std::memory_order_relaxed);
+            return -1;
+        }
 
         // 1. WAL: append `this_chunk` pending entries (single fsync).
         const float* chunk_vecs =
@@ -637,6 +668,13 @@ uint64_t logosdb_update(logosdb_t* db,
         return UINT64_MAX;
     }
 
+    if (!db->index.reserve(1, err))
+    {
+        set_err(errptr, err);
+        db->st_update_fail.fetch_add(1, std::memory_order_relaxed);
+        return UINT64_MAX;
+    }
+
     // Mark the old row deleted, then append a fresh row. The two operations
     // share the write mutex, so no reader sees an intermediate state.
     if (!db->index.mark_deleted(id, err))
@@ -752,6 +790,59 @@ void logosdb_row_free(logosdb_row_t* r)
 
 /* ── Search ────────────────────────────────────────────────────────── */
 
+static const char k_ef_search_range_err[] = "ef_search must be from 1 to 4096";
+
+static bool ef_in_capped_range(int ef)
+{
+    return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
+}
+
+static bool
+resolve_effective_ef(const logosdb_t* db, const logosdb_id_filter_t* f, int* out_ef, char** errptr)
+{
+    int ef = db ? db->ef_search : 1600;
+    if (f && f->ef_search != 0)
+        ef = f->ef_search;
+    if (!ef_in_capped_range(ef))
+    {
+        set_err(errptr, k_ef_search_range_err);
+        return false;
+    }
+    *out_ef = ef;
+    return true;
+}
+
+struct ScopedQueryEf
+{
+    logosdb_t* db;
+    int restore_ef;
+    ScopedQueryEf(logosdb_t* database, int effective_ef)
+        : db(database),
+          restore_ef(database->ef_search)
+    {
+        db->index.set_ef(effective_ef);
+    }
+    ~ScopedQueryEf() { db->index.set_ef(restore_ef); }
+};
+
+int logosdb_set_ef_search(logosdb_t* db, int ef, char** errptr)
+{
+    if (!db)
+    {
+        set_err(errptr, "null db");
+        return -1;
+    }
+    if (!ef_in_capped_range(ef))
+    {
+        set_err(errptr, k_ef_search_range_err);
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(db->mu);
+    db->ef_search = ef;
+    db->index.set_ef(ef);
+    return 0;
+}
+
 logosdb_search_result_t*
 logosdb_search(logosdb_t* db, const float* query, int dim, int top_k, char** errptr)
 {
@@ -776,6 +867,7 @@ logosdb_search(logosdb_t* db, const float* query, int dim, int top_k, char** err
     }
 
     std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, db->ef_search);
     std::string err;
     auto raw = db->index.search(query, top_k, err);
     if (!err.empty())
@@ -804,14 +896,15 @@ logosdb_search(logosdb_t* db, const float* query, int dim, int top_k, char** err
     return r;
 }
 
-logosdb_search_result_t* logosdb_search_ts_range(logosdb_t* db,
-                                                 const float* query,
-                                                 int dim,
-                                                 int top_k,
-                                                 const char* ts_from_iso8601,
-                                                 const char* ts_to_iso8601,
-                                                 int candidate_k,
-                                                 char** errptr)
+logosdb_search_result_t* logosdb_search_ts_range_ex(logosdb_t* db,
+                                                    const float* query,
+                                                    int dim,
+                                                    int top_k,
+                                                    const char* ts_from_iso8601,
+                                                    const char* ts_to_iso8601,
+                                                    int candidate_k,
+                                                    int skip_empty_ts,
+                                                    char** errptr)
 {
     if (!db || !query)
     {
@@ -838,6 +931,7 @@ logosdb_search_result_t* logosdb_search_ts_range(logosdb_t* db,
     }
 
     std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, db->ef_search);
     std::string err;
     // Fetch more candidates than needed to allow for filtering
     auto raw = db->index.search(query, candidate_k, err);
@@ -860,6 +954,9 @@ logosdb_search_result_t* logosdb_search_ts_range(logosdb_t* db,
         // Get metadata for this row
         auto* m = db->meta.row(label);
         if (!m)
+            continue;
+
+        if (skip_empty_ts && m->timestamp.empty())
             continue;
 
         // Apply timestamp filter
@@ -885,6 +982,575 @@ logosdb_search_result_t* logosdb_search_ts_range(logosdb_t* db,
 
     db->st_search_ts_ok.fetch_add(1, std::memory_order_relaxed);
     return r;
+}
+
+logosdb_search_result_t* logosdb_search_ts_range(logosdb_t* db,
+                                                 const float* query,
+                                                 int dim,
+                                                 int top_k,
+                                                 const char* ts_from_iso8601,
+                                                 const char* ts_to_iso8601,
+                                                 int candidate_k,
+                                                 char** errptr)
+{
+    return logosdb_search_ts_range_ex(
+        db, query, dim, top_k, ts_from_iso8601, ts_to_iso8601, candidate_k, 0, errptr);
+}
+
+size_t logosdb_index_capacity(const logosdb_t* db)
+{
+    if (!db)
+        return 0;
+    return db->index.max_elements();
+}
+
+void logosdb_id_filter_init(logosdb_id_filter_t* f)
+{
+    if (!f)
+        return;
+    std::memset(f, 0, sizeof(*f));
+    f->min_score = std::numeric_limits<float>::quiet_NaN();
+}
+
+static bool filter_query_finite(const float* query, int dim)
+{
+    for (int i = 0; i < dim; ++i)
+    {
+        if (!std::isfinite(query[i]))
+            return false;
+    }
+    return true;
+}
+
+static bool validate_id_filter(logosdb_t* db, const logosdb_id_filter_t* f, char** errptr)
+{
+    if (!f)
+        return true;
+    size_t nrows = db->vectors.n_rows();
+    if (!f->allow && f->n_allow > 0)
+    {
+        set_err(errptr, "allow is NULL but n_allow > 0");
+        return false;
+    }
+    if (!f->deny && f->n_deny > 0)
+    {
+        set_err(errptr, "deny is NULL but n_deny > 0");
+        return false;
+    }
+    for (size_t i = 0; i < f->n_allow; ++i)
+    {
+        if (f->allow[i] >= nrows)
+        {
+            set_err(errptr, "allow id out of range");
+            return false;
+        }
+    }
+    for (size_t i = 0; i < f->n_deny; ++i)
+    {
+        if (f->deny[i] >= nrows)
+        {
+            set_err(errptr, "deny id out of range");
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool hit_passes_ts(const logosdb_search_result_t::Hit& h, const logosdb_id_filter_t* f)
+{
+    if (!f)
+        return true;
+    if (f->skip_empty_ts != 0 && h.timestamp.empty())
+        return false;
+    if (f->ts_from && !h.timestamp.empty() && h.timestamp < f->ts_from)
+        return false;
+    if (f->ts_to && !h.timestamp.empty() && h.timestamp > f->ts_to)
+        return false;
+    return true;
+}
+
+static bool hit_passes_min_score(float score, const logosdb_id_filter_t* f)
+{
+    if (!f)
+        return true;
+    if (std::isnan(f->min_score))
+        return true;
+    return score >= f->min_score;
+}
+
+struct AllowBitmap
+{
+    std::vector<uint8_t> bytes;
+    size_t nbits = 0;
+
+    void resize_bits(size_t bits)
+    {
+        nbits = bits;
+        bytes.assign((bits + 7) / 8, 0);
+    }
+    void set(size_t id)
+    {
+        if (id >= nbits)
+            return;
+        bytes[id >> 3] |= static_cast<uint8_t>(1u << (id & 7u));
+    }
+    void clear(size_t id)
+    {
+        if (id >= nbits)
+            return;
+        bytes[id >> 3] &= static_cast<uint8_t>(~(1u << (id & 7u)));
+    }
+    bool test(size_t id) const
+    {
+        if (id >= nbits)
+            return false;
+        return (bytes[id >> 3] & static_cast<uint8_t>(1u << (id & 7u))) != 0;
+    }
+    size_t count_set() const
+    {
+        size_t c = 0;
+        for (size_t i = 0; i < nbits; ++i)
+            if (test(i))
+                ++c;
+        return c;
+    }
+};
+
+static bool bitmap_pred(uint64_t label, void* ctx)
+{
+    auto* b = static_cast<const AllowBitmap*>(ctx);
+    return b->test(static_cast<size_t>(label));
+}
+
+static float
+score_indexed_vector(logosdb_t* db, const float* query, int dim, uint64_t label, std::string& err)
+{
+    std::vector<float> vec(static_cast<size_t>(dim));
+    if (!db->index.get_vector_by_label(label, vec.data(), dim, err))
+        return std::numeric_limits<float>::quiet_NaN();
+
+    std::vector<float> qnorm;
+    const float* q = query;
+    if (db->distance == LOGOSDB_DIST_COSINE)
+    {
+        qnorm.assign(query, query + dim);
+        if (logosdb_l2_normalize(qnorm.data(), dim) != 0)
+            return std::numeric_limits<float>::quiet_NaN();
+        q = qnorm.data();
+    }
+
+    if (db->distance == LOGOSDB_DIST_L2)
+    {
+        float dist = 0.f;
+        for (int i = 0; i < dim; ++i)
+        {
+            float d = q[i] - vec[i];
+            dist += d * d;
+        }
+        dist = std::sqrt(dist);
+        return 1.f / (1.f + dist);
+    }
+
+    float ip = 0.f;
+    for (int i = 0; i < dim; ++i)
+        ip += q[i] * vec[i];
+    return ip;
+}
+
+static bool id_is_denied(const logosdb_id_filter_t* f, uint64_t id)
+{
+    if (!f || !f->deny)
+        return false;
+    for (size_t i = 0; i < f->n_deny; ++i)
+    {
+        if (f->deny[i] == id)
+            return true;
+    }
+    return false;
+}
+
+static bool id_is_live(logosdb_t* db, size_t id)
+{
+    return !db->meta.is_deleted(id) && !db->index.is_deleted(id);
+}
+
+static void build_allow_bitmap(logosdb_t* db,
+                               const logosdb_id_filter_t* f,
+                               AllowBitmap& bmp,
+                               bool& explicit_allow)
+{
+    const size_t nrows = db->vectors.n_rows();
+    const size_t nbits = db->index.max_elements();
+    bmp.resize_bits(nbits);
+    explicit_allow = false;
+
+    if (f && f->allow && f->n_allow > 0)
+    {
+        explicit_allow = true;
+        for (size_t i = 0; i < f->n_allow; ++i)
+            bmp.set(static_cast<size_t>(f->allow[i]));
+        if (f->deny)
+        {
+            for (size_t i = 0; i < f->n_deny; ++i)
+                bmp.clear(static_cast<size_t>(f->deny[i]));
+        }
+        for (size_t i = 0; i < f->n_allow; ++i)
+        {
+            const size_t id = static_cast<size_t>(f->allow[i]);
+            if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+                bmp.clear(id);
+        }
+    }
+    else
+    {
+        for (size_t id = 0; id < nrows; ++id)
+            bmp.set(id);
+        if (f && f->deny)
+        {
+            for (size_t i = 0; i < f->n_deny; ++i)
+                bmp.clear(static_cast<size_t>(f->deny[i]));
+        }
+        for (size_t id = 0; id < nrows; ++id)
+        {
+            if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+                bmp.clear(id);
+        }
+    }
+}
+
+static bool use_exact_scan(const logosdb_id_filter_t* f, int dim)
+{
+    if (!f || !f->allow || f->n_allow == 0)
+        return false;
+    if (f->n_allow <= LOGOSDB_EXACT_SCAN_MAX_IDS)
+        return true;
+    const uint64_t bytes = static_cast<uint64_t>(f->n_allow) * static_cast<uint64_t>(dim) * 4u;
+    return bytes <= LOGOSDB_EXACT_SCAN_MAX_BYTES;
+}
+
+static std::vector<std::pair<uint64_t, float>> exact_scan_filtered(logosdb_t* db,
+                                                                   const float* query,
+                                                                   int dim,
+                                                                   int top_k,
+                                                                   const logosdb_id_filter_t* f,
+                                                                   std::string& err)
+{
+    std::vector<std::pair<uint64_t, float>> out;
+    std::vector<std::pair<uint64_t, float>> scored;
+    scored.reserve(f->n_allow);
+    for (size_t i = 0; i < f->n_allow; ++i)
+    {
+        const uint64_t id = f->allow[i];
+        if (id_is_denied(f, id))
+            continue;
+        if (!id_is_live(db, static_cast<size_t>(id)))
+            continue;
+        float sc = score_indexed_vector(db, query, dim, id, err);
+        if (!err.empty())
+            return {};
+        scored.push_back({id, sc});
+    }
+    std::sort(scored.begin(),
+              scored.end(),
+              [](const auto& a, const auto& b) { return a.second > b.second; });
+    for (auto& p : scored)
+    {
+        if ((int)out.size() >= top_k)
+            break;
+        auto* m = db->meta.row(p.first);
+        logosdb_search_result_t::Hit h;
+        h.id = p.first;
+        h.score = p.second;
+        if (m)
+        {
+            h.text = m->text;
+            h.timestamp = m->timestamp;
+        }
+        if (!hit_passes_ts(h, f) || !hit_passes_min_score(p.second, f))
+            continue;
+        out.push_back(p);
+    }
+    return out;
+}
+
+static std::vector<std::pair<uint64_t, float>>
+search_filtered_locked(logosdb_t* db,
+                       const float* query,
+                       int dim,
+                       int top_k,
+                       const logosdb_id_filter_t* f,
+                       std::string& err,
+                       const AllowBitmap* prepared = nullptr)
+{
+    std::vector<std::pair<uint64_t, float>> out;
+
+    if (use_exact_scan(f, dim))
+        return exact_scan_filtered(db, query, dim, top_k, f, err);
+
+    AllowBitmap local_bmp;
+    const AllowBitmap* bmp = prepared;
+    if (!bmp)
+    {
+        bool explicit_allow = false;
+        build_allow_bitmap(db, f, local_bmp, explicit_allow);
+        if (local_bmp.count_set() == 0)
+            return out;
+        bmp = &local_bmp;
+    }
+
+    auto raw = db->index.search(
+        query, top_k, err, bitmap_pred, const_cast<void*>(static_cast<const void*>(bmp)));
+    if (!err.empty())
+        return {};
+    for (auto& p : raw)
+    {
+        if ((int)out.size() >= top_k)
+            break;
+        auto* m = db->meta.row(p.first);
+        logosdb_search_result_t::Hit h;
+        h.id = p.first;
+        h.score = p.second;
+        if (m)
+        {
+            h.text = m->text;
+            h.timestamp = m->timestamp;
+        }
+        if (!hit_passes_ts(h, f) || !hit_passes_min_score(p.second, f))
+            continue;
+        out.push_back(p);
+    }
+    return out;
+}
+
+logosdb_search_result_t* logosdb_search_filtered(logosdb_t* db,
+                                                 const float* query,
+                                                 int dim,
+                                                 int top_k,
+                                                 const logosdb_id_filter_t* f,
+                                                 char** errptr)
+{
+    if (!db || !query)
+    {
+        set_err(errptr, "null db or query");
+        if (db)
+            db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (dim != db->dim)
+    {
+        set_err(errptr, "dimension mismatch in search");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (top_k <= 0)
+    {
+        set_err(errptr, "top_k must be > 0");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (top_k > LOGOSDB_FILTER_MAX_K)
+    {
+        set_err(errptr, "top_k exceeds LOGOSDB_FILTER_MAX_K");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (!filter_query_finite(query, dim))
+    {
+        set_err(errptr, "query contains non-finite values");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (!validate_id_filter(db, f, errptr))
+    {
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    int effective_ef = 0;
+    if (!resolve_effective_ef(db, f, &effective_ef, errptr))
+    {
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, effective_ef);
+    std::string err;
+    auto raw = search_filtered_locked(db, query, dim, top_k, f, err);
+    if (!err.empty())
+    {
+        set_err(errptr, err);
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+
+    auto* r = new logosdb_search_result_t();
+    r->hits.reserve(raw.size());
+    for (auto& [label, score] : raw)
+    {
+        logosdb_search_result_t::Hit h;
+        h.id = label;
+        h.score = score;
+        auto* m = db->meta.row(label);
+        if (m)
+        {
+            h.text = m->text;
+            h.timestamp = m->timestamp;
+        }
+        r->hits.push_back(std::move(h));
+    }
+    db->st_search_ok.fetch_add(1, std::memory_order_relaxed);
+    return r;
+}
+
+int logosdb_search_batch(logosdb_t* db,
+                         const float* queries,
+                         int n,
+                         int dim,
+                         int k,
+                         const logosdb_id_filter_t* f,
+                         uint64_t* out_ids,
+                         float* out_scores,
+                         char** errptr)
+{
+    if (!db || !queries || !out_ids || !out_scores)
+    {
+        set_err(errptr, "null argument");
+        if (db)
+            db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
+    if (dim != db->dim)
+    {
+        set_err(errptr, "dimension mismatch in search");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
+    if (n < 0 || n > LOGOSDB_SEARCH_BATCH_MAX_N)
+    {
+        set_err(errptr, "batch n out of range");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
+    if (k <= 0 || k > LOGOSDB_FILTER_MAX_K)
+    {
+        set_err(errptr, "k out of range");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
+    if (!validate_id_filter(db, f, errptr))
+    {
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
+    int effective_ef = 0;
+    if (!resolve_effective_ef(db, f, &effective_ef, errptr))
+    {
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return -1;
+    }
+
+    const float nan_pad = std::numeric_limits<float>::quiet_NaN();
+    std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, effective_ef);
+    AllowBitmap batch_bmp;
+    bool batch_explicit_allow = false;
+    const AllowBitmap* batch_prepared = nullptr;
+    if (!use_exact_scan(f, dim))
+    {
+        build_allow_bitmap(db, f, batch_bmp, batch_explicit_allow);
+        if (batch_bmp.count_set() == 0)
+        {
+            for (int qi = 0; qi < n; ++qi)
+            {
+                uint64_t* row_ids = out_ids + static_cast<size_t>(qi) * static_cast<size_t>(k);
+                float* row_scores = out_scores + static_cast<size_t>(qi) * static_cast<size_t>(k);
+                for (int w = 0; w < k; ++w)
+                {
+                    row_ids[w] = UINT64_MAX;
+                    row_scores[w] = nan_pad;
+                }
+            }
+            db->st_search_ok.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
+        batch_prepared = &batch_bmp;
+    }
+    for (int qi = 0; qi < n; ++qi)
+    {
+        const float* q = queries + static_cast<size_t>(qi) * static_cast<size_t>(dim);
+        if (!filter_query_finite(q, dim))
+        {
+            set_err(errptr, "query contains non-finite values");
+            db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+            return -1;
+        }
+        std::string err;
+        auto raw = search_filtered_locked(db, q, dim, k, f, err, batch_prepared);
+        if (!err.empty())
+        {
+            set_err(errptr, err);
+            db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+            return -1;
+        }
+        uint64_t* row_ids = out_ids + static_cast<size_t>(qi) * static_cast<size_t>(k);
+        float* row_scores = out_scores + static_cast<size_t>(qi) * static_cast<size_t>(k);
+        int w = 0;
+        for (; w < (int)raw.size() && w < k; ++w)
+        {
+            row_ids[w] = raw[static_cast<size_t>(w)].first;
+            row_scores[w] = raw[static_cast<size_t>(w)].second;
+        }
+        for (; w < k; ++w)
+        {
+            row_ids[w] = UINT64_MAX;
+            row_scores[w] = nan_pad;
+        }
+    }
+    db->st_search_ok.fetch_add(1, std::memory_order_relaxed);
+    return 0;
+}
+
+int logosdb_get_many(
+    logosdb_t* db, const uint64_t* ids, size_t n, float* out, size_t out_cap, char** errptr)
+{
+    if (!db)
+    {
+        set_err(errptr, "null db");
+        return -1;
+    }
+    if (n == 0)
+        return 0;
+    if (!ids || !out)
+    {
+        set_err(errptr, "null ids or out");
+        return -1;
+    }
+    const size_t need = n * static_cast<size_t>(db->dim);
+    if (out_cap < need)
+    {
+        set_err(errptr, "out buffer too small");
+        return -1;
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    size_t nrows = db->vectors.n_rows();
+    for (size_t i = 0; i < n; ++i)
+    {
+        uint64_t id = ids[i];
+        if (id >= nrows)
+        {
+            set_err(errptr, "id out of range");
+            return -1;
+        }
+        if (db->meta.is_deleted(id))
+        {
+            set_err(errptr, "id deleted");
+            return -1;
+        }
+        float* dst = out + i * static_cast<size_t>(db->dim);
+        db->vectors.row_to_float32(id, dst);
+    }
+    return 0;
 }
 
 int logosdb_result_count(const logosdb_search_result_t* r)
@@ -1092,14 +1758,19 @@ static bool peek_index_distance_metric(const std::string& meta_path, int& distan
     return true;
 }
 
-void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
+int logosdb_stats_ex(const logosdb_t* db, logosdb_stats_t* out, size_t out_bytes)
 {
-    if (!db || !out)
-        return;
-    *out = logosdb_stats_t{};
-    out->rows_total = db->vectors.n_rows();
-    out->tombstones = db->meta.deleted_count();
-    out->rows_live = out->rows_total >= out->tombstones ? out->rows_total - out->tombstones : 0;
+    if (!db || !out || out_bytes == 0)
+        return -1;
+    std::memset(out, 0, out_bytes < sizeof(*out) ? out_bytes : sizeof(*out));
+
+    const uint64_t rows_total = db->vectors.n_rows();
+    const uint64_t tombstones = db->meta.deleted_count();
+    const uint64_t rows_live = rows_total >= tombstones ? rows_total - tombstones : 0;
+
+    out->rows_total = rows_total;
+    out->tombstones = tombstones;
+    out->rows_live = rows_live;
     out->index_elements = db->index.count();
     out->wal_pending = db->wal.pending_count();
     out->distance_metric = db->distance;
@@ -1117,6 +1788,36 @@ void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
     out->update_success = db->st_update_ok.load(std::memory_order_relaxed);
     out->update_failed = db->st_update_fail.load(std::memory_order_relaxed);
     out->sync_calls = db->st_sync.load(std::memory_order_relaxed);
+
+    if (out_bytes <= LOGOSDB_STATS_V1_BYTES)
+        return 0;
+
+    const double tombstone_ratio =
+        rows_total > 0 ? static_cast<double>(tombstones) / static_cast<double>(rows_total) : 0.0;
+
+    if (out_bytes >= offsetof(logosdb_stats_t, index_capacity) + sizeof(out->index_capacity))
+        out->index_capacity = db->index.max_elements();
+    if (out_bytes >= offsetof(logosdb_stats_t, max_capacity) + sizeof(out->max_capacity))
+        out->max_capacity = db->max_capacity;
+    if (out_bytes >= offsetof(logosdb_stats_t, grow_events) + sizeof(out->grow_events))
+        out->grow_events = db->index.grow_events();
+    if (out_bytes >= offsetof(logosdb_stats_t, last_grow_ms) + sizeof(out->last_grow_ms))
+        out->last_grow_ms = db->index.last_grow_ms();
+    if (out_bytes >= offsetof(logosdb_stats_t, tombstone_ratio) + sizeof(out->tombstone_ratio))
+        out->tombstone_ratio = tombstone_ratio;
+    if (out_bytes >= offsetof(logosdb_stats_t, compact_hint) + sizeof(out->compact_hint))
+        out->compact_hint = tombstone_ratio > 0.3 ? 1 : 0;
+    if (out_bytes >= offsetof(logosdb_stats_t, ef_search) + sizeof(out->ef_search))
+        out->ef_search = db->ef_search;
+
+    return 0;
+}
+
+void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
+{
+    if (!db || !out)
+        return;
+    (void)logosdb_stats_ex(db, out, sizeof(logosdb_stats_t));
 }
 
 int logosdb_compact(const char* src_path, const char* dst_path, char** errptr)
@@ -1628,6 +2329,84 @@ int logosdb_l2_normalize(float* vec, int dim)
 /* C++ convenience wrappers */
 namespace logosdb
 {
+
+void DB::set_ef_search(int ef)
+{
+    char* err = nullptr;
+    if (logosdb_set_ef_search(db_, ef, &err) != 0)
+    {
+        std::string msg = err ? err : "unknown";
+        free(err);
+        throw std::runtime_error("logosdb_set_ef_search: " + msg);
+    }
+}
+
+std::vector<SearchHit>
+DB::search_filtered(const std::vector<float>& query, int top_k, const logosdb_id_filter_t& f)
+{
+    char* err = nullptr;
+    logosdb_search_result_t* r =
+        logosdb_search_filtered(db_, query.data(), (int)query.size(), top_k, &f, &err);
+    if (err)
+    {
+        std::string msg(err);
+        free(err);
+        throw std::runtime_error("logosdb_search_filtered: " + msg);
+    }
+    std::vector<SearchHit> hits;
+    int n = logosdb_result_count(r);
+    hits.reserve(n);
+    for (int i = 0; i < n; ++i)
+    {
+        SearchHit h;
+        h.id = logosdb_result_id(r, i);
+        h.score = logosdb_result_score(r, i);
+        const char* t = logosdb_result_text(r, i);
+        if (t)
+            h.text = t;
+        const char* ts = logosdb_result_timestamp(r, i);
+        if (ts)
+            h.timestamp = ts;
+        hits.push_back(std::move(h));
+    }
+    logosdb_result_free(r);
+    return hits;
+}
+
+DB::SearchBatchResult
+DB::search_batch(const std::vector<float>& queries_flat, int n, int k, const logosdb_id_filter_t& f)
+{
+    if ((int)queries_flat.size() != n * dim())
+        throw std::runtime_error("search_batch: queries_flat size mismatch");
+    SearchBatchResult out;
+    out.ids.resize(static_cast<size_t>(n) * static_cast<size_t>(k));
+    out.scores.resize(static_cast<size_t>(n) * static_cast<size_t>(k));
+    char* err = nullptr;
+    if (logosdb_search_batch(
+            db_, queries_flat.data(), n, dim(), k, &f, out.ids.data(), out.scores.data(), &err) !=
+        0)
+    {
+        std::string msg = err ? err : "unknown";
+        free(err);
+        throw std::runtime_error("logosdb_search_batch: " + msg);
+    }
+    return out;
+}
+
+std::vector<float> DB::get_many(const std::vector<uint64_t>& ids)
+{
+    if (ids.empty())
+        return {};
+    std::vector<float> out(ids.size() * static_cast<size_t>(dim()));
+    char* err = nullptr;
+    if (logosdb_get_many(db_, ids.data(), ids.size(), out.data(), out.size(), &err) != 0)
+    {
+        std::string msg = err ? err : "unknown";
+        free(err);
+        throw std::runtime_error("logosdb_get_many: " + msg);
+    }
+    return out;
+}
 
 bool l2_normalize(std::vector<float>& v)
 {

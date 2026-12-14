@@ -90,7 +90,7 @@ In your **project root**, create `.claude/mcp.json` (or merge into **`~/.claude.
 
 ### 4. Path confinement for indexing
 
-`logosdb_index_file` only accepts paths under **`process.cwd()`** or **`LOGOSDB_INDEX_ROOT`**. Read [Path confinement (`logosdb_index_file`)](#path-confinement-logosdb_index_file) before indexing parent directories or using symlinks.
+`logosdb_index_file` only accepts paths under **`process.cwd()`**, **`LOGOSDB_INDEX_ROOT`**, or (Codex only, when `LOGOSDB_TRUST_CLIENT_WORKSPACES=1`) the client workspace root named on each tool call. Read [Path confinement (`logosdb_index_file`)](#path-confinement-logosdb_index_file) before indexing parent directories or using symlinks.
 
 ### 5. Restart and verify
 
@@ -110,7 +110,7 @@ In your **project root**, create `.claude/mcp.json` (or merge into **`~/.claude.
 | Native `logosdb` fails (`Could not locate the bindings file`, install exits 1) | Use **`logosdb` ≥ 1.0.0** (N-API prebuild downloader + vendored C++ fallback). From a terminal: `npm view logosdb version` then reinstall; if prebuilds are missing, ensure Python + C++17 toolchain so `node-gyp rebuild` can run. |
 | `npx` cannot download or run the package | Check network, Node version, and corporate proxy; try `npm install logosdb-mcp-server` + `node ./node_modules/logosdb-mcp-server/dist/index.js` in `args` via `node` command. |
 | Wrong embedding size / garbage search | Use one backend and dimension per namespace; use a fresh `LOGOSDB_PATH` or new namespace when changing models ([Environment variables](#environment-variables)). |
-| Path rejected on index | Stay inside cwd or set `LOGOSDB_INDEX_ROOT` to an absolute allowed directory. |
+| Path rejected on index | Stay inside cwd, set `LOGOSDB_INDEX_ROOT` to an absolute allowed directory, or for Codex enable `LOGOSDB_TRUST_CLIENT_WORKSPACES=1` and pass a workspace the server can see. |
 
 ## Configure
 
@@ -148,7 +148,7 @@ If you switch models, set `TRANSFORMERS_EMBEDDING_DIM` / `EMBEDDING_DIM` to the 
 
 ### Path confinement (`logosdb_index_file`)
 
-Indexing resolves paths with `realpath` and only allows files under **`process.cwd()`** or, if set, **`LOGOSDB_INDEX_ROOT`** (absolute directory). Symlinks that escape those roots are rejected. Optional: set **`EMBEDDING_FETCH_TIMEOUT_MS`** (milliseconds, capped at 600000) for Ollama/OpenAI/Voyage HTTP calls; default is 120000.
+Indexing resolves paths with `realpath` and only allows files under **`process.cwd()`** or, if set, **`LOGOSDB_INDEX_ROOT`** (absolute directory). When **`LOGOSDB_TRUST_CLIENT_WORKSPACES=1`**, each `tools/call` may add absolute directories from `_meta["x-codex-turn-metadata"].workspaces` that exist on this machine; the client is trusted to name them. Relative paths resolve against that directory only when exactly one such root is accepted; otherwise they use `process.cwd()`. Symlinks that leave the accepted roots are rejected. Optional: set **`EMBEDDING_FETCH_TIMEOUT_MS`** (milliseconds, capped at 600000) for Ollama/OpenAI/Voyage HTTP calls; default is 120000.
 
 ### `.gitignore`-aware walking (0.9.1)
 
@@ -206,7 +206,7 @@ Run [Ollama](https://ollama.com) with an embedding model (e.g. `nomic-embed-text
 
 ## Google Antigravity
 
-[Google Antigravity](https://codelabs.developers.google.com/google-workspace-mcp-antigravity) is an agentic IDE stack that can load **MCP servers** over **stdio** — the same pattern as Claude Code. **`logosdb-mcp-server`** is published as [`logosdb-mcp-server`](https://www.npmjs.com/package/logosdb-mcp-server) on npm and speaks standard MCP tools (`logosdb_index`, `logosdb_index_file`, `logosdb_search`, `logosdb_list`, `logosdb_info`, `logosdb_get`, `logosdb_delete`). See the [MCP specification](https://modelcontextprotocol.io).
+[Google Antigravity](https://codelabs.developers.google.com/google-workspace-mcp-antigravity) is an agentic IDE stack that can load **MCP servers** over **stdio** — the same pattern as Claude Code. **`logosdb-mcp-server`** is published as [`logosdb-mcp-server`](https://www.npmjs.com/package/logosdb-mcp-server) on npm and speaks standard MCP tools (`logosdb_index`, `logosdb_index_file`, `logosdb_search`, `logosdb_search_batch`, `logosdb_list`, `logosdb_info`, `logosdb_get`, `logosdb_get_many`, `logosdb_delete`). See the [MCP specification](https://modelcontextprotocol.io).
 
 ### Where to configure
 
@@ -350,6 +350,7 @@ Noted. I'll keep that in the "decisions" namespace for future sessions.
 | `LOGOSDB_CHUNK_MODE` | `auto` | Default chunking strategy: `auto` \| `line` \| `section` \| `legacy`. See [Chunking strategies](#chunking-strategies). |
 | `LOGOSDB_CHUNK_CONTEXT` | `header` | Situating prefix on the *embedded* string: `off` \| `header` \| `llm`. Stored row text stays the raw chunk. See [Contextual Retrieval](#contextual-retrieval). |
 | `LOGOSDB_RESPECT_GITIGNORE` | `1` (auto-on inside a Git working tree) | `0` / `false` / `no` / `off` disables `.gitignore`-aware filtering globally (0.9.1+) |
+| `LOGOSDB_TRUST_CLIENT_WORKSPACES` | *(unset)* | When the value is exactly `1`, each `tools/call` may add absolute directories from `_meta["x-codex-turn-metadata"].workspaces` that exist on this machine. The client is trusted to name them. Relative paths resolve against that directory only when exactly one is accepted. Symlinks that leave the roots are rejected after `realpath`. Off for every other client. The Codex plugin wrapper sets `1`. |
 
 **Important:** Use one embedding backend consistently for a given namespace on disk. Mixing dimensions or models on the same `LOGOSDB_PATH` namespace will produce invalid search results.
 
@@ -359,24 +360,26 @@ Noted. I'll keep that in the "decisions" namespace for future sessions.
 |---|---|---|
 | `logosdb_index` | `text`, `namespace`, `metadata?`, `tags?` | Embed and store a text snippet; optional structured `tags` for later `filter` |
 | `logosdb_index_file` | `path`, `namespace`, `chunk_size?`, `chunking?`, `chunk_context?`, `incremental?`, `respect_gitignore?`, `tags?` | Chunk, embed, and store a file or tree; **`incremental: true`** skips unchanged files, replaces chunks for changed files, and prunes removed files under a directory (state in `LOGOSDB_PATH/_logosdb_mcp_manifests/`). When the path lives inside a Git working tree, `.gitignore` rules are applied by default (override per call with `respect_gitignore: false` or globally with `LOGOSDB_RESPECT_GITIGNORE=0`; see [`.gitignore`-aware walking](#gitignore-aware-walking-091)). `chunking` selects the splitting strategy — see [Chunking strategies](#chunking-strategies). `chunk_context` selects the situating prefix on embeddings — see [Contextual Retrieval](#contextual-retrieval). |
-| `logosdb_search` | `query`, `namespace`, `top_k?`, `ts_from?`, `ts_to?`, `candidate_k?`, `hybrid?`, `fusion?`, `lexical_weight?`, `filter?` | Semantic search; optional ISO 8601 window; optional hybrid ANN+lexical fusion; optional metadata `filter` |
+| `logosdb_search` | `query`, `namespace`, `top_k?`, `ts_from?`, `ts_to?`, `candidate_k?`, `hybrid?`, `fusion?`, `lexical_weight?`, `filter?`, `allow?`, `deny?`, `min_score?`, `ef_search?` | Semantic search. `allow` / `deny` are row-id sets (max 4096). `min_score` drops weaker hits. Optional `ef_search` sets the HNSW beam for that query only (1..4096; same cap as the C API). Metadata `filter` is separate and runs after ANN. Requires LogosDB ≥ 1.7.0 for the id and score cuts (mcp 1.4.10). |
 | `logosdb_list` | — | List namespaces (includes live counts / quota summary when configured) |
-| `logosdb_info` | `namespace` | Stats: count, live count, dimension |
+| `logosdb_info` | `namespace` | Counts, dimension, path, and full `stats` object (capacity, growth, tombstone_ratio, compact_hint, counters) |
+| `logosdb_search_batch` | `queries`, `namespace`, `top_k?`, `allow?`, `deny?`, `min_score?`, `ef_search?`, `ts_from?`, `ts_to?` | Embed up to 16 queries and search once (`search_batch`). Returns ids and scores, not stored text. Optional `ef_search` (1..4096) applies to every query in the batch. |
 | `logosdb_get` | `namespace`, `id` | Fetch a live row by id (embedding, text, timestamp); fails if OOB or tombstoned (`logosdb` ≥ 1.2.0) |
+| `logosdb_get_many` | `namespace`, `ids` | Fetch up to 32 live embeddings (`get_many`). Vectors only; use `logosdb_get` for text. |
 | `logosdb_delete` | `namespace`, `id?` **or** `query?`, `search_top_k?`, `match_rank?` | Delete by row id, or embed `query` and delete the `match_rank` hit (default 0) among `search_top_k` neighbors |
 
 Timestamp-filtered search matches the core library: when `ts_from` and/or `ts_to` are set, results are drawn from that window; `candidate_k` defaults to `10 × top_k` if omitted.
 
 ## Chunking strategies
 
-`logosdb_index_file` splits each file into chunks before embedding. The strategy is chosen automatically per file type (`"auto"`, the default) or can be forced per-call or globally.
+`logosdb_index_file` splits each file into chunks before embedding. The strategy is chosen automatically per file type (`"auto"`, the default) or can be forced per-call or globally. Each stored row is labeled `[file:…][lines:start-end][symbol:…][chunk:i/n]` when those fields exist. The embedded string also gets the situating header (file, lines, symbol or section) unless `chunk_context` is `off`.
 
 | Mode | Files (auto) | How it splits | When to use |
 |------|-------------|---------------|-------------|
 | `auto` | — | Delegates to `line`, `section`, or `legacy` based on extension | Default — best choice for mixed repositories |
-| `line` | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` `.py` `.go` `.rs` `.java` `.c` `.cpp` `.h` `.cs` `.rb` `.php` `.swift` `.kt` `.scala` `.sh` `.sql` | Sliding **~50-line windows**, **~10-line overlap**. Prefers blank-line boundaries at window edges to avoid cutting mid-function. | Code; improves recall on function/class-level queries |
+| `line` | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` `.py` `.go` `.rs` `.java` `.c` `.cpp` `.h` `.cs` `.rb` `.php` `.swift` `.kt` `.scala` `.sh` `.sql` | **Function/class boundaries** (indent 0–8). A unit longer than ~50 lines is a sliding window with ~10-line overlap. No signature → the window alone. | Code; one chunk per function or class when it fits |
 | `section` | `.md` `.rst` | **Heading-aware**: splits on ATX (`# … ######`) and Setext (`=== / ---`) boundaries. Small consecutive sections are merged up to `chunk_size`. Large sections are sub-split with the paragraph chunker. | Documentation, READMEs, RST manuals |
-| `legacy` | `.json` `.yaml` `.toml` `.txt` `.cfg` `.ini` `.graphql` `.proto` and anything else | **Paragraph / character merge**: splits on blank lines, merges short paragraphs up to `chunk_size` (default 800 chars), carries `overlapChars` (100 chars) into the next chunk. Long single-paragraph blocks are sub-split by character window. | Config files, plain text, and **compatibility with namespaces indexed before the smart chunker was introduced** |
+| `legacy` | `.json` `.yaml` `.toml` `.txt` `.cfg` `.ini` `.graphql` `.proto` and anything else | **Paragraphs**, merged up to `chunk_size` (default 800 chars) with ~100 characters of overlap. A long paragraph breaks on a sentence boundary when one falls in the second half of the window, otherwise on a character window. | Config files, plain text, and compatibility with older namespaces |
 
 ### Selecting a strategy
 

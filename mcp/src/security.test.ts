@@ -17,6 +17,7 @@ import {
   CHUNK_SIZE_MIN,
   clampChunkSize,
   clampTopK,
+  clientWorkspaceRoots,
   collectFilesSafe,
   MAX_METADATA_CHARS,
   MAX_TEXT_CHARS,
@@ -601,4 +602,88 @@ test('collectFilesSafe: all returned paths exist on disk', () => {
     assert.ok(fs.existsSync(f), `Returned path does not exist: ${f}`);
   }
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// clientWorkspaceRoots (Codex plugin: server cwd is the plugin folder)
+// ═════════════════════════════════════════════════════════════════════════════
+
+function codexMeta(workspaces: Record<string, unknown>): unknown {
+  return { 'x-codex-turn-metadata': { workspaces } };
+}
+
+test('clientWorkspaceRoots: ignored unless LOGOSDB_TRUST_CLIENT_WORKSPACES=1', () => {
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-ws-'));
+  const prev = process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES;
+  try {
+    delete process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES;
+    assert.deepEqual(clientWorkspaceRoots(codexMeta({ [ws]: {} })), []);
+    process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES = '1';
+    assert.deepEqual(clientWorkspaceRoots(codexMeta({ [ws]: {} })), [ws]);
+  } finally {
+    if (prev === undefined) delete process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES;
+    else process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES = prev;
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('clientWorkspaceRoots: drops relative, missing and malformed entries', () => {
+  const prev = process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES;
+  process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES = '1';
+  try {
+    assert.deepEqual(clientWorkspaceRoots(undefined), []);
+    assert.deepEqual(clientWorkspaceRoots({ 'x-codex-turn-metadata': { workspaces: ['/tmp'] } }), []);
+    assert.deepEqual(clientWorkspaceRoots(codexMeta({ 'relative/dir': {} })), []);
+    assert.deepEqual(clientWorkspaceRoots(codexMeta({ '/definitely/not/here/xyz': {} })), []);
+  } finally {
+    if (prev === undefined) delete process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES;
+    else process.env.LOGOSDB_TRUST_CLIENT_WORKSPACES = prev;
+  }
+});
+
+test('resolveIndexablePath: client workspace outside cwd is allowed, others still rejected', () => {
+  const ws = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-ws-')));
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-other-')));
+  fs.writeFileSync(path.join(ws, 'a.md'), '# A\n');
+  fs.writeFileSync(path.join(other, 'b.md'), '# B\n');
+  try {
+    assert.throws(() => resolveIndexablePath(ws), /must be inside/);
+    assert.equal(resolveIndexablePath(ws, [ws]), ws);
+    assert.equal(resolveIndexablePath('a.md', [ws]), path.join(ws, 'a.md'));
+    assert.throws(() => resolveIndexablePath(path.join(other, 'b.md'), [ws]), /must be inside/);
+    assert.throws(() => resolveIndexablePath('../' + path.basename(other) + '/b.md', [ws]), /must be inside/);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('resolveIndexablePath: symlink that leaves the client workspace is rejected', () => {
+  const ws = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-ws-')));
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-other-')));
+  fs.writeFileSync(path.join(other, 'b.md'), '# B\n');
+  const link = path.join(ws, 'escape');
+  fs.symlinkSync(other, link);
+  try {
+    assert.throws(() => resolveIndexablePath(link, [ws]), /must be inside/);
+    assert.throws(() => resolveIndexablePath(path.join(link, 'b.md'), [ws]), /must be inside/);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('resolveIndexablePath: symlink that leaves the client workspace is rejected', () => {
+  const ws = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-ws-')));
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'logosdb-other-')));
+  fs.writeFileSync(path.join(other, 'b.md'), '# B\n');
+  const link = path.join(ws, 'escape');
+  fs.symlinkSync(other, link);
+  try {
+    assert.throws(() => resolveIndexablePath(link, [ws]), /must be inside/);
+    assert.throws(() => resolveIndexablePath(path.join(link, 'b.md'), [ws]), /must be inside/);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  }
 });

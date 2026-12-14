@@ -23,8 +23,8 @@ export interface SearchHit {
 export interface Row {
   /** Row ID */
   id: number;
-  /** Float32 embedding vector */
-  embedding: number[];
+  /** Float32 embedding vector (owned copy) */
+  embedding: Float32Array;
   /** Associated text */
   text: string | null;
   /** ISO 8601 timestamp */
@@ -37,13 +37,15 @@ export interface Row {
 export interface DBOptions {
   /** Vector dimension (default: 128) */
   dim?: number;
-  /** Maximum capacity (default: 1,000,000) */
+  /** Initial HNSW capacity (default: 1,000,000); doubles when full */
   maxElements?: number;
+  /** Optional hard slot cap (0 = unlimited; not stored on disk) */
+  maxCapacity?: number;
   /** HNSW construction parameter (default: 200) */
   efConstruction?: number;
   /** HNSW M parameter (default: 16) */
   M?: number;
-  /** HNSW search parameter (default: 50) */
+  /** HNSW search parameter (default: 1600) */
   efSearch?: number;
   /** Distance metric (default: DIST_IP) */
   distance?: number;
@@ -76,6 +78,16 @@ export interface DbStats {
   update_success: number;
   update_failed: number;
   sync_calls: number;
+  /** Current HNSW query beam (runtime + open-time default). */
+  ef_search: number;
+  index_capacity: number;
+  /** Hard slot cap from open options (0 = none). */
+  max_capacity: number;
+  grow_events: number;
+  last_grow_ms: number;
+  tombstone_ratio: number;
+  /** True when tombstone_ratio > 0.3 (consider compact). */
+  compact_hint: boolean;
 }
 
 export interface TsRangeOptions {
@@ -87,7 +99,10 @@ export interface TsRangeOptions {
   tsTo?: string;
   /** Internal candidate multiplier */
   candidateK?: number;
+  skipEmptyTs?: boolean;
 }
+
+type FloatVector = number[] | Float32Array;
 
 /**
  * LogosDB database instance
@@ -107,7 +122,7 @@ export class DB {
    * @param timestamp - Optional ISO 8601 timestamp
    * @returns Assigned row ID
    */
-  put(embedding: number[], text?: string, timestamp?: string): number;
+  put(embedding: FloatVector, text?: string, timestamp?: string): number;
 
   /**
    * Batch-insert N vectors with a single WAL fsync — ~N× faster than N individual put() calls.
@@ -118,7 +133,7 @@ export class DB {
    * @returns Array of n assigned row IDs in insertion order
    */
   putBatch(
-    embeddings: number[],
+    embeddings: FloatVector,
     n: number,
     texts?: (string | null | undefined)[],
     timestamps?: (string | null | undefined)[],
@@ -137,7 +152,75 @@ export class DB {
    * @param topK - Number of results (default: 10)
    * @returns Search results
    */
-  search(queryEmbedding: number[], topK?: number): SearchHit[];
+  search(queryEmbedding: FloatVector, topK?: number): SearchHit[];
+  search(
+    queryEmbedding: FloatVector,
+    options: {
+      k?: number;
+      allow?: number[] | BigUint64Array;
+      deny?: number[] | BigUint64Array;
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      skipEmptyTs?: boolean;
+      /** Per-query HNSW beam (1..4096); omitted uses the database value. */
+      efSearch?: number;
+    },
+  ): SearchHit[];
+  searchBatch(
+    queries: number[][],
+    k: number,
+    filter?: {
+      allow?: number[] | BigUint64Array;
+      deny?: number[] | BigUint64Array;
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      skipEmptyTs?: boolean;
+      efSearch?: number;
+    },
+  ): { ids: (number | null)[][]; scores: number[][] };
+  getMany(ids: number[]): Float32Array;
+
+  /** Set the stored HNSW query beam (1..4096). */
+  setEfSearch(ef: number): void;
+
+  indexCapacity(): number;
+
+  searchAsync(queryEmbedding: FloatVector, topK?: number): Promise<SearchHit[]>;
+  searchAsync(
+    queryEmbedding: FloatVector,
+    options: {
+      topK?: number;
+      k?: number;
+      allow?: number[];
+      deny?: number[];
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      skipEmptyTs?: boolean;
+      efSearch?: number;
+    },
+  ): Promise<SearchHit[]>;
+  putBatchAsync(
+    embeddings: FloatVector,
+    n: number,
+    texts?: (string | null | undefined)[],
+    timestamps?: (string | null | undefined)[],
+  ): Promise<number[]>;
+  searchBatchAsync(
+    queries: FloatVector[],
+    k: number,
+    filter?: {
+      allow?: number[];
+      deny?: number[];
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      skipEmptyTs?: boolean;
+      efSearch?: number;
+    },
+  ): Promise<{ ids: (number | null)[][]; scores: number[][] }>;
 
   /**
    * Search with timestamp range filter
@@ -145,7 +228,7 @@ export class DB {
    * @param options - Search options
    * @returns Search results
    */
-  searchTsRange(queryEmbedding: number[], options?: TsRangeOptions): SearchHit[];
+  searchTsRange(queryEmbedding: FloatVector, options?: TsRangeOptions): SearchHit[];
 
   /**
    * Update an existing row (marks old as deleted, creates new)

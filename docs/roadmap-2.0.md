@@ -1,55 +1,86 @@
 # LogosDB roadmap to 2.0.0
 
-Design for classical ML on LogosDB (`logos-ml`). Status: approved, with the version shift, the lightweight-benchmark rule, and the BreadBowl model rule below. This document does not change the C API.
-
-`main` at the time of writing is 1.5.1 (`LOGOSDB_VERSION_STRING` in `include/logosdb/logosdb.h`, commit `1ba7717`). **1.6.0 is reserved for the in-progress BreadBowl-Embed release and is not part of this plan.** There is no BreadBowl tree on `main`. Core milestones here start at 1.7.0. `logos-ml` milestones stay `logos-ml 0.1.0` through `logos-ml 0.9.0 (Python)` and live in this repository for now.
+Design for classical ML on LogosDB (`logos-ml`) and the 1.x work around it. Status: approved. Last updated **2026-12-14** against `main` at **1.10.0** (`LOGOSDB_VERSION_STRING` in `include/logosdb/logosdb.h`, commit `885940f`). This document does not change the C API. Umbrella issue: [#182](https://github.com/jose-compu/logosdb/issues/182).
 
 Semver is the README rule. A minor may add functions and additive files. A major is a C API break, an on-disk format with no migration, or a binding contract that cannot stay compatible. Nothing in the ML work requires 2.0.0. 2.0.0 is only the default-flip listed in section 6.
+
+Targets are tracked as labels of the form `milestone: <version>`, because the GitHub connector cannot create Milestone objects. Real GitHub milestones exist only up to 0.13.0 and 1.0.0.
+
+**Product rules.** MiniLM (`all-MiniLM-L6-v2` / `Xenova/all-MiniLM-L6-v2`) is the default embedder for local memory and for `logosdb-mcp-server`. BreadBowl-Embed is opt-in, Python only, never downloaded by default. Node `logos-ml` never uses BreadBowl through a Python bridge. Every performance or ML feature ships with a lightweight CPU benchmark (section 5).
+
+## Status
+
+| Version | Theme | Status | Date |
+|---|---|---|---|
+| [1.6.0](https://github.com/jose-compu/logosdb/releases/tag/v1.6.0) | BreadBowl-Embed 16 routing rows per passage (opt-in); SciFact script | shipped | 2026-11-25 |
+| [1.7.0](https://github.com/jose-compu/logosdb/releases/tag/v1.7.0) | `search_filtered`, `search_batch`, `get_many`, `min_score` | shipped | 2026-11-26 |
+| [1.8.0](https://github.com/jose-compu/logosdb/releases/tag/v1.8.0) | Auto-growing capacity, Node async and `Float32Array`, Python GIL, `skip_empty_ts` | shipped | 2026-11-27 |
+| [1.8.1](https://github.com/jose-compu/logosdb/releases/tag/v1.8.1) | MCP Codex workspace root, `SECURITY.md`, search/capacity guide | shipped | 2026-12-08 |
+| [1.9.0](https://github.com/jose-compu/logosdb/releases/tag/v1.9.0) | Filter bitmap once per batch, ASan/UBSan CI, crash reopen tests | shipped | 2026-12-13 |
+| [1.10.0](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0) | Default `ef_search` 1600, runtime and per-query `ef_search` (cap 4096), `stats_ex` | shipped | 2026-12-14 |
+| 1.11.0 | Caps, fuzz, `max_text` / `flock`, HNSW seed, Python adapter audit | in progress | |
+| 1.12.0 | Neuralese latent storage, `VectorClient`, framework adapters | planned | |
+| Later | External keys, `replace`, `payload.bin`, benchmark-regression CI | unscheduled | |
+| [2.0.0](https://github.com/jose-compu/logosdb/issues/172) | Four default flips (only if all accepted) | conditional | |
+| `logos-ml` 0.1.0 to 0.9.0 | Classical ML library, CLI, model gate | not started | |
+
+Order of work. The `logos-ml` track does not wait on 1.11 or 1.12: every core dependency it needs (`search_filtered`, `search_batch`, `get_many`, Python GIL release, Node async, `ef_search` tuning) is in **1.10.0**. **1.11.0** hardens search and bindings next. **1.12.0** adds integrations and Neuralese. Identity and payload stay in **Later** until crash tests and design sign-off. **2.0.0** is last and optional. [#124](https://github.com/jose-compu/logosdb/issues/124) (HTTP) is out of scope.
+
+Shipped milestone notes also appear in [docs/release-milestones.md](release-milestones.md) and the [CHANGELOG](../CHANGELOG).
 
 ## 1. Executive summary
 
 LogosDB stays an embedded HNSW store: one directory, one mutex, a vector, a text string, and a timestamp string. Classical ML is a client of that store.
 
-**C/C++ core, additive.** Id allow/deny inside the vendored hnswlib walk, with an exact scan when the allow-set is small. `search_batch`, `get_many`, and a `min_score` cut on the existing score. Already [#134](https://github.com/jose-compu/logosdb/issues/134), [#136](https://github.com/jose-compu/logosdb/issues/136), and [#144](https://github.com/jose-compu/logosdb/issues/144). Target milestone **1.7.0**.
+**C/C++ core, additive. Shipped in 1.7.0.** Id allow/deny inside the vendored hnswlib walk, with an exact scan when the allow-set is small (up to 4,096 ids or 10,000 KB of float32). `search_batch`, `get_many`, and a `min_score` cut on the existing score. Issues [#134](https://github.com/jose-compu/logosdb/issues/134), [#136](https://github.com/jose-compu/logosdb/issues/136), and [#144](https://github.com/jose-compu/logosdb/issues/144). Caps on these entry points (`k` 4,096, batch `n` 65,536).
 
-**Bindings, 1.8.0.** Node promises via N-API `AsyncWorker` ([#137](https://github.com/jose-compu/logosdb/issues/137)). `Float32Array` in and out by one `memcpy` ([#140](https://github.com/jose-compu/logosdb/issues/140)). Python `search` / `search_batch` / `get_many` release the GIL. The C API stays synchronous. Today `put_batch`, NDJSON import, and NDJSON export release the GIL; `search` does not (`python/src/bindings.cpp`).
+**Bindings. Shipped in 1.8.0.** Node promises through N-API `AsyncWorker` ([#137](https://github.com/jose-compu/logosdb/issues/137)). `Float32Array` in and out by one copy ([#140](https://github.com/jose-compu/logosdb/issues/140)). Python `search`, `search_batch`, and `get_many` release the GIL ([#165](https://github.com/jose-compu/logosdb/issues/165)). `skip_empty_ts` ([#141](https://github.com/jose-compu/logosdb/issues/141)). The index grows by itself: `max_elements` is initial capacity, it doubles under the DB mutex, and `max_capacity` is an optional hard cap ([#186](https://github.com/jose-compu/logosdb/issues/186)). The C API stays synchronous.
+
+**Search quality. Shipped in 1.10.0.** Default HNSW `ef_search` is **1600** ([#209](https://github.com/jose-compu/logosdb/issues/209)). `logosdb_set_ef_search` and per-query `ef_search` on filtered search (cap **4096**) ([#197](https://github.com/jose-compu/logosdb/issues/197)). `stats()` / `logosdb_stats_ex` expose capacity, growth, tombstone ratio, and compact hint ([#198](https://github.com/jose-compu/logosdb/issues/198)).
 
 **`logos-ml` in this repo.** Envelopes, keymap, workspace lock, spherical k-means, kNN-graph clustering, UMAP, HDBSCAN, c-TF-IDF, MMR, Platt scaling, and the Q table. Q-values stay in a sidecar file, which [#144](https://github.com/jose-compu/logosdb/issues/144) already assumes.
 
 **Models.**
 
-- **Node `logos-ml` does not use BreadBowl** unless a verified ONNX export runs in Transformers.js / `onnxruntime-node` and matches Python outputs on a fixed fixture (section 5). There is no Python bridge and no subprocess backend.
-- The v1.3 toolkit does not ship that export. `breadbowl-embed export` writes safetensors. [`@breadbowl/embed`](https://github.com/BreadBowlAI/breadbowl-embed/tree/main/sdks/typescript) is an HTTP client. Node is therefore not natively compatible, and its default is the best gated ONNX embedder and ONNX cross-encoder (MiniLM, bge-small, or e5-small, plus `ms-marco-MiniLM-L-6-v2` or `bge-reranker-base`).
-- **Python `logos-ml` prefers BreadBowl-Embed v1.3** only if it passes the speed and quality gate. If it fails, the Python default switches to that same ONNX winner and BreadBowl stays an optional extra.
+- **MiniLM (`all-MiniLM-L6-v2`) is the recommended default** for local memory on both runtimes. It is also the default of `logosdb-mcp-server`. Another ONNX embedder replaces it only if the gate in section 5.2 says it wins by the stated margins.
+- **BreadBowl-Embed is opt-in.** It is never downloaded by default and never a dependency of a default install. It is Python only, and a user turns it on by naming it in the workspace manifest. It keeps the 1.6.0 layout: HNSW over 16 routing vectors per passage (256-d), then rerank with the stored value vectors. The gate records its numbers so users can choose; a pass does not make it the default.
+- **Node `logos-ml` does not use BreadBowl** unless a verified ONNX export runs in Transformers.js / `onnxruntime-node` and matches Python outputs on a fixed fixture (section 3.7). There is no Python bridge and no subprocess backend.
 
 **Not in the core.** JSON parsed on the HNSW hot path, a recommend operator, UMAP, HDBSCAN, ONNX, and a Q-update. Qdrant’s recommend API is a query in front of the same index ([Explore](https://qdrant.tech/documentation/search/explore/)). BERTopic is a pipeline on embeddings, not a database ([algorithm](https://maartengr.github.io/BERTopic/algorithm/algorithm.html)). sqlite-vec hid in-extension k-means behind a compile flag ([sqlite-vec#277](https://github.com/asg017/sqlite-vec/pull/277)).
 
-Shipped since the original plan was written against 1.2.0: `sync` / `stats` / `compact` (1.3.0), `dtype` (1.4.0), `live_ids` / `raw_vectors` / Node `exportNdjson` (1.5.0), score-range comments (1.5.1). Node `rawVectors()` still allocates, decodes, and `memcpy`s. `logosdb_raw_vectors` returns the float32 mmap pointer only; float16/int8 returns null and the decode API copies.
+Shipped since the original plan was written against 1.2.0: `sync` / `stats` / `compact` (1.3.0), `dtype` (1.4.0), `live_ids` / `raw_vectors` / Node `exportNdjson` (1.5.0), score-range comments (1.5.1), BreadBowl slot layout (1.6.0), search primitives (1.7.0), auto-growing capacity and binding work (1.8.0), MCP workspace and docs (1.8.1), filter bitmap and sanitizers (1.9.0), `ef_search` tuning and `stats_ex` (1.10.0). Node `rawVectors()` still allocates, decodes, and copies. `logosdb_raw_vectors` returns the float32 mmap pointer only; float16/int8 returns null and the decode API copies.
 
 ## 2. Placement
 
 | Capability | Where | Format / ABI | Issue |
 |---|---|---|---|
-| Id allow/deny during HNSW, exact scan if the allow-set is small | Core, then both bindings | Additive. `vectors.bin` v2 unchanged | [#134](https://github.com/jose-compu/logosdb/issues/134), milestone 1.7.0 |
-| `search_batch` (ids + scores, no text) | Core; threads under the existing mutex | Additive | [#136](https://github.com/jose-compu/logosdb/issues/136), 1.7.0 |
-| `min_score`, `get_many` | Core | Additive | [#144](https://github.com/jose-compu/logosdb/issues/144), 1.7.0 |
-| Node async search / putBatch / searchBatch | Node binding | Sync methods remain | [#137](https://github.com/jose-compu/logosdb/issues/137), 1.8.0 |
-| `Float32Array` / NumPy, one copy | Bindings | No mmap view | [#140](https://github.com/jose-compu/logosdb/issues/140), 1.8.0 |
-| GIL release on search | Python binding | None | New, 1.8.0 |
-| Empty-timestamp skip, default off | Core flag | Default-on is a 2.0 behavior change | [#141](https://github.com/jose-compu/logosdb/issues/141), 1.8.0 |
-| Caps on `k`, `candidate_k`, `ef_search` | New entry points first | Applying them to old `search` is 2.0 | New, 1.9.0 |
-| Fuzz NDJSON, metadata lines, filters, truncated header | Tests | None | New, 1.9.0 |
-| Optional `max_text` and exclusive `flock`, default off | Core | None until 2.0 flips the lock default | New, 1.9.0 |
-| HNSW `random_seed`, default 100 | Core | Default unchanged | New, 1.9.0 |
-| External string key | Experimental `keys.bin`; until then a library keymap | New file. Old readers ignore it | [#143](https://github.com/jose-compu/logosdb/issues/143), 1.10.0 |
-| In-place replace, same id | New `logosdb_replace`. `update` stays delete+put | Slot overwrite | New, 1.10.0 |
-| Typed label / `y` / tag bits | Optional `payload.bin` | New file | New, 1.10.0 |
+| Id allow/deny during HNSW, exact scan if the allow-set is small | Core, then both bindings | Additive. `vectors.bin` v2 unchanged | [#134](https://github.com/jose-compu/logosdb/issues/134), shipped 1.7.0 |
+| `search_batch` (ids + scores, no text) | Core; serial under the existing mutex | Additive | [#136](https://github.com/jose-compu/logosdb/issues/136), shipped 1.7.0 |
+| `min_score`, `get_many` | Core | Additive | [#144](https://github.com/jose-compu/logosdb/issues/144), shipped 1.7.0 |
+| Node async search / putBatch / searchBatch | Node binding | Sync methods remain | [#137](https://github.com/jose-compu/logosdb/issues/137), shipped 1.8.0 |
+| `Float32Array` / NumPy, one copy | Bindings | No mmap view | [#140](https://github.com/jose-compu/logosdb/issues/140), shipped 1.8.0 |
+| GIL release on search | Python binding | None | [#165](https://github.com/jose-compu/logosdb/issues/165), shipped 1.8.0 |
+| Auto-growing HNSW capacity | Core | `max_capacity` optional cap | [#186](https://github.com/jose-compu/logosdb/issues/186), shipped 1.8.0 |
+| Empty-timestamp skip, default off | Core flag | Default-on is a 2.0 behavior change | [#141](https://github.com/jose-compu/logosdb/issues/141), shipped 1.8.0 |
+| Allow bitmap once per batch | Core | None | [#194](https://github.com/jose-compu/logosdb/issues/194), shipped 1.9.0 |
+| ASan/UBSan on tests | CI | None | [#195](https://github.com/jose-compu/logosdb/issues/195), shipped 1.9.0 |
+| Kill-and-reopen durability | Tests | None | [#196](https://github.com/jose-compu/logosdb/issues/196), shipped 1.9.0 |
+| Runtime and per-query `ef_search` (cap 4096) | Core + bindings | Default 1600 not stored in index | [#197](https://github.com/jose-compu/logosdb/issues/197), shipped 1.10.0 |
+| `stats_ex`, capacity and compact hint | Core + bindings | Additive fields | [#198](https://github.com/jose-compu/logosdb/issues/198), shipped 1.10.0 |
+| Caps on `k`, `candidate_k`, `ef_search` on new APIs | Core + bindings | Old `search` capped in 2.0 | [#166](https://github.com/jose-compu/logosdb/issues/166), 1.11.0 |
+| Fuzz NDJSON, metadata lines, filters, truncated header | Tests | None | [#167](https://github.com/jose-compu/logosdb/issues/167), 1.11.0 |
+| Optional `max_text` and exclusive `flock`, default off | Core | Lock default flip in 2.0 | [#168](https://github.com/jose-compu/logosdb/issues/168), 1.11.0 |
+| HNSW `random_seed`, default 100 | Core | Default unchanged | [#169](https://github.com/jose-compu/logosdb/issues/169), 1.11.0 |
+| External string key | Experimental `keys.bin`; until then a library keymap | New file | [#143](https://github.com/jose-compu/logosdb/issues/143), Later |
+| In-place replace, same id | New `logosdb_replace` | `update` stays delete+put until 2.0 | [#170](https://github.com/jose-compu/logosdb/issues/170), Later |
+| Typed label / `y` / tag bits | Optional `payload.bin` | New file | [#171](https://github.com/jose-compu/logosdb/issues/171), Later |
+| Neuralese latent rows (no text, producer tag) | Core + bindings | Wide vectors, fp16 option | [#203](https://github.com/jose-compu/logosdb/issues/203), 1.12.0 |
 | JSON envelope, c-TF-IDF, MMR, Platt, RRF | `logos-ml` | Beside the DBs | `logos-ml` 0.1–0.6 |
 | Spherical k-means | `logos-ml` native addon, not `logosdb.h` | None in the DB | `logos-ml` 0.3.0 |
 | kNN graph | `search_batch` in core; union-find in the library | None | [#136](https://github.com/jose-compu/logosdb/issues/136) |
 | UMAP, HDBSCAN | `logos-ml`. Python extras may call umap-learn and hdbscan | None | `logos-ml` 0.4.0 |
-| ONNX MiniLM / bge / e5 and a small cross-encoder | Node `logos-ml`, and Python when BreadBowl fails the gate | Manifest sha256 | `logos-ml` 0.1.0 |
-| BreadBowl-Embed v1.3 | Python `logos-ml` only, and only if the gate passes and no verified ONNX exists | Optional extra. Not a Node dependency | `logos-ml` 0.9.0 |
+| ONNX MiniLM (default) / bge / e5 and a small cross-encoder | Node `logos-ml` and Python `logos-ml` | Manifest sha256 | `logos-ml` 0.1.0, [#200](https://github.com/jose-compu/logosdb/issues/200) |
+| BreadBowl-Embed v1.3 | Python `logos-ml` only, opt-in, never downloaded by default | Optional extra. Not a Node dependency | `logos-ml` 0.9.0 |
 | Q table | `logos-ml` `qtable.f32` | Sidecar | `logos-ml` 0.8.0 |
 | HTTP | Out of scope | — | [#124](https://github.com/jose-compu/logosdb/issues/124) |
 
@@ -78,13 +109,13 @@ logosdb_search_result_t* logosdb_search_filtered(
     const logosdb_id_filter_t* f, char** errptr);
 ```
 
-Build a bitmap of `max_elements` bits (default 1,000,000) from allow minus deny minus tombstones. If `n_allow` is at most 4,096 or the allow-set’s float32 bytes are at most 10,000 KB, score those rows exactly and skip HNSW. That byte budget is Qdrant’s published default, used here as the starting constant, then measured (section 5). Timestamp and `min_score` apply to both paths. `min_score` uses the public score: cosine and IP are `1 - hnsw_distance`, L2 is `1 / (1 + distance)`. Empty timestamps still pass unless `skip_empty_ts` is set. That matches today’s `logosdb_search_ts_range` loop.
+Shipped in 1.7.0. The core builds a bitmap sized to the current index capacity from allow minus deny minus tombstones. **1.9.0** ([#194](https://github.com/jose-compu/logosdb/issues/194)) builds that bitmap once per `search_batch`, not once per row. If `n_allow` is at most 4,096 or the allow-set’s float32 bytes are at most 10,000 KB, score those rows exactly and skip HNSW. That byte budget is Qdrant’s published default, used here as the starting constant, then measured (section 5). Timestamp and `min_score` apply to both paths. `min_score` uses the public score: cosine and IP are `1 - hnsw_distance`, L2 is `1 / (1 + distance)`. Empty timestamps still pass unless `skip_empty_ts` is set. That matches today’s `logosdb_search_ts_range` loop.
 
 `search` and `search_ts_range` stay. A selective filter may return fewer than `k`. Callers raise `ef_search`. There is no adaptive over-fetch loop in the core.
 
 Node: `allow` / `deny` are `BigUint64Array`. Python: `np.uint64` arrays. The binding copies the ids, then releases the GIL or runs an `AsyncWorker`. No callable crosses the walk.
 
-Security: reject a null `allow` with `n_allow > 0`, ids `>= count()`, and `k` above the new-API cap (4,096). The bitmap is `max_elements / 8` bytes, fixed at open. Do not parse JSON in the functor. MCP tag filters stay a post-filter over a `[tags:{…}]` text suffix ([#84](https://github.com/jose-compu/logosdb/issues/84)); they are the wrong tool for an exclude-set.
+Security: reject a null `allow` with `n_allow > 0`, ids `>= count()`, and `k` above the new-API cap (`LOGOSDB_FILTER_MAX_K`, 4,096). The bitmap is `capacity / 8` bytes. Capacity doubles at runtime since 1.8.0, so the bitmap grows with it. Do not parse JSON in the functor. MCP tag filters stay a post-filter over a `[tags:{…}]` text suffix ([#84](https://github.com/jose-compu/logosdb/issues/84)); they are the wrong tool for an exclude-set.
 
 ### 3.2 `search_batch`, async, and the GIL
 
@@ -231,7 +262,7 @@ Core acceptance, from the run, not from this document:
 
 ### 5.2 Model-selection gate
 
-Run once, on CPU, and write `bench/model-gate.json`. Candidates that have no ONNX file are skipped, not bridged through Python.
+Run once, on CPU, and write `bench/model-gate.json` ([#200](https://github.com/jose-compu/logosdb/issues/200)). Candidates that have no ONNX file are skipped, not bridged through Python.
 
 **Speed fixture.** 64 passages of about 128 tokens and 32 queries, one process.
 
@@ -257,115 +288,145 @@ Run once, on CPU, and write `bench/model-gate.json`. Candidates that have no ONN
 
 **Who becomes the default.**
 
-1. Node always takes the ONNX embedder and the ONNX reranker. BreadBowl is not eligible on Node unless the ONNX match test in section 3.7 has passed. That test has not passed, because no ONNX export ships with v1.3.
-2. Python takes BreadBowl as the embedder only when it is speed-eligible and inside every quality margin above. Otherwise Python takes the ONNX embedder with the best mean rank of macro-F1, ARI, and Spearman among models that finished the bench.
-3. Python takes BreadBowl `model.score` as the reranker only when the rerank speed and NDCG rules pass. Otherwise the reranker is the ONNX cross-encoder with the higher NDCG@10, or none if both rerankers fail to beat the unreranked list.
-4. A failed BreadBowl stays installable as an optional Python extra. It is not imported by the Node package.
+1. Node always takes an ONNX embedder and an ONNX reranker. BreadBowl is not eligible on Node unless the ONNX match test in section 3.7 has passed. That test has not passed, because no ONNX export ships with v1.3.
+2. The default embedder on Node and Python is MiniLM. Another ONNX candidate replaces it only if it beats MiniLM by more than 0.02 absolute on each of macro-F1, ARI, and Spearman in the same run.
+3. The reranker is the ONNX cross-encoder with the higher NDCG@10, or none if both rerankers fail to beat the unreranked list. BreadBowl `model.score` is available only with the BreadBowl extra.
+4. BreadBowl stays an optional Python extra with its flags recorded. It is not imported by the Node package and not downloaded by default.
 
 The manifest records `runtime: "onnx"` or `runtime: "breadbowl"`, the Hub repo, the revision, and the sha256 copied from the downloaded manifest. The Node open path rejects `runtime: "breadbowl"`.
 
 ## 6. Versioned roadmap
 
-Issue titles below are the filing list. Existing issues are linked and must not be duplicated. New issues get labels `core`, `nodejs`, `python`, `logos-ml`, `security`, or `breaking` as named, plus milestone.
+Issue titles below are the filing list. Existing issues are linked and must not be duplicated. Labels: `core`, `nodejs`, `python`, `logos-ml`, `security`, `testing`, `build/ci`, `performance`, `benchmark`, or `breaking` as named, plus `milestone: <version>`. Shipped milestones are short and link their release.
 
-### 1.7.0 — search primitives
+### 1.6.0, shipped 2026-11-25: BreadBowl-Embed slots (opt-in)
 
-**[#134](https://github.com/jose-compu/logosdb/issues/134) — id allow/deny bitmap plus exact scan for small allow-sets.**  
-Pass a `BaseFilterFunctor` into `searchKnn`. Bitmap from allow minus deny. Exact scan when the allow-set is ≤ 4,096 ids or ≤ 10,000 KB of floats. Old `search` is unchanged.  
-Benchmark: section 5.1 core rows. Milestone: 1.7.0. Labels: `core`, `api`.
+[Release v1.6.0](https://github.com/jose-compu/logosdb/releases/tag/v1.6.0). Optional 16 routing rows per passage (256-d), SciFact benchmark script, [docs/breadbowl-embed.md](breadbowl-embed.md). Default embedder path stays MiniLM.
 
-**[#136](https://github.com/jose-compu/logosdb/issues/136) — `logosdb_search_batch` returns ids and scores only.**  
-One lock around N const searches, optional internal threads. Caps `n` and `k` on this function. No text in the batch result.  
-Benchmark: batch versus loop wall time on the 10,000 × 128 fixture. Milestone: 1.7.0.
+### 1.7.0, shipped 2026-11-26: search primitives
 
-**[#144](https://github.com/jose-compu/logosdb/issues/144) — `min_score` and `logosdb_get_many`.**  
-Cut on `SearchHit.score` after the walk. `get_many` copies float32 embeddings under one lock.  
-Benchmark: `get_many` versus N `get`; `min_score` above every hit returns zero rows. Milestone: 1.7.0.
+[Release v1.7.0](https://github.com/jose-compu/logosdb/releases/tag/v1.7.0). Closes [#134](https://github.com/jose-compu/logosdb/issues/134), [#136](https://github.com/jose-compu/logosdb/issues/136), [#144](https://github.com/jose-compu/logosdb/issues/144). Results: `benchmarks/core/results/search_primitives.json`.
 
-### 1.8.0 — bindings
+### 1.8.0, shipped 2026-11-27: bindings and auto-growing capacity
 
-**[#137](https://github.com/jose-compu/logosdb/issues/137) — Promise `search` / `putBatch` / `searchBatch` beside the sync methods.**  
-`AsyncWorker` copies buffers off the event loop. The C mutex still serializes one `DB`. No JS predicates. Milestone: 1.8.0. Label: `nodejs`.
+[Release v1.8.0](https://github.com/jose-compu/logosdb/releases/tag/v1.8.0). Closes [#186](https://github.com/jose-compu/logosdb/issues/186), [#165](https://github.com/jose-compu/logosdb/issues/165), [#140](https://github.com/jose-compu/logosdb/issues/140), [#137](https://github.com/jose-compu/logosdb/issues/137), [#141](https://github.com/jose-compu/logosdb/issues/141). Ships with `logosdb-mcp-server` 1.4.7.
 
-**[#140](https://github.com/jose-compu/logosdb/issues/140) — `Float32Array` in and out by memcpy; keep `number[]`.**  
-Do not return a view of the mmap. Milestone: 1.8.0. Label: `nodejs`.
+### 1.8.1, shipped 2026-12-08: MCP and docs
 
-**Python: release the GIL on `search`, `search_batch`, and `get_many`.**  
-Copy inputs under the GIL, compute outside it, return NumPy arrays the binding owns. A second thread running pure Python during `search_batch` must make progress. Milestone: 1.8.0. Label: `python`.
+[Release v1.8.1](https://github.com/jose-compu/logosdb/releases/tag/v1.8.1). Closes [#192](https://github.com/jose-compu/logosdb/issues/192), [#193](https://github.com/jose-compu/logosdb/issues/193). MCP Codex workspace root [#191](https://github.com/jose-compu/logosdb/issues/191) ships in `logosdb-mcp-server` 1.4.9 (npm); no core on-disk change.
 
-**[#141](https://github.com/jose-compu/logosdb/issues/141) — `skip_empty_ts`, default off.**  
-Empty timestamps still match a range unless the flag is set. Milestone: 1.8.0.
+### 1.9.0, shipped 2026-12-13: faster filtered search and verification
 
-### 1.9.0 — bounds and fuzzing
+[Release v1.9.0](https://github.com/jose-compu/logosdb/releases/tag/v1.9.0). Closes [#194](https://github.com/jose-compu/logosdb/issues/194), [#195](https://github.com/jose-compu/logosdb/issues/195), [#196](https://github.com/jose-compu/logosdb/issues/196). Result: `benchmarks/core/results/filter_bitmap.json`. `logosdb-mcp-server` 1.4.9.
 
-**Security: cap `k`, `candidate_k`, and `ef_search` on the new search APIs.**  
-4,096 / 100,000 / 4,096. Existing `logosdb_search` stays uncapped. Milestone: 1.9.0. Label: `security`.
+### 1.10.0, shipped 2026-12-14: search quality and tuning
 
-**Security: fuzz NDJSON, `meta.jsonl` lines, filter structs, and a truncated storage header.**  
-Extend the libFuzzer target past `nlohmann::json::parse`. Keep the 256 KiB cap. Milestone: 1.9.0. Label: `security`.
+[Release v1.10.0](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0). Closes [#197](https://github.com/jose-compu/logosdb/issues/197) (runtime and per-query `ef_search`, cap 4096), [#198](https://github.com/jose-compu/logosdb/issues/198) (`logosdb_stats_ex`, capacity and compact hint), [#209](https://github.com/jose-compu/logosdb/issues/209) (default `ef_search` **1600** after 100k recall sweep). `logosdb-mcp-server` 1.4.10.
 
-**API: optional `max_text` and optional exclusive `flock`, both default off.**  
-Document that core paths are trusted and that two unlocked writers can corrupt the directory. Milestone: 1.9.0. Label: `security`.
+### 1.11.0, in progress: hardening
 
-**API: expose HNSW `random_seed`, default 100.**  
-Do not change the constructor default. Milestone: 1.9.0. Label: `core`.
+Label: `milestone: 1.11.0`.
 
-### 1.10.0 — experimental identity and payload
+**[#166](https://github.com/jose-compu/logosdb/issues/166): cap `candidate_k` and `ef_search` on the new search APIs (and any remaining uncapped paths besides legacy `search`).**
 
-**[#143](https://github.com/jose-compu/logosdb/issues/143) — durable external-key sidecar `keys.bin`.**  
-fsync’d log plus hash. `get_by_key` / `put_by_key`. Experimental until a crash test passes. Milestone: 1.10.0.
+**[#167](https://github.com/jose-compu/logosdb/issues/167): fuzz NDJSON, `meta.jsonl` lines, filter structs, and a truncated storage header.**
 
-**API: `logosdb_replace` overwrites one id in place.**  
-`logosdb_update` still returns a new id. `replace` does not consume `maxElements`. Milestone: 1.10.0. Label: `core`.
+**[#168](https://github.com/jose-compu/logosdb/issues/168): optional `max_text` and exclusive `flock`, both default off.**
 
-**Experimental: optional `payload.bin` of label, `y`, and tag bits.**  
-Functor compares integers. Databases without the file behave as 1.5. Milestone: 1.10.0. Label: `experimental`.
+**[#169](https://github.com/jose-compu/logosdb/issues/169): expose HNSW `random_seed`, default 100, without changing the constructor default.**
 
-### 2.0.0 — only these breaks
+**[#111](https://github.com/jose-compu/logosdb/issues/111): finish the Python integration-adapter security audit.**
 
-Ship 2.0.0 only if all four are accepted. Otherwise stop at 1.10.x.
+### 1.12.0, planned: platform and integrations
 
-**2.0.0: flip search defaults and make `update` keep the id.**  
-`search` / `search_ts_range` reject `k` above the cap. Range search skips empty timestamps. `open` takes an exclusive lock. `update` is in-place and returns the same id. Migration: `logosdb_update_new_id` keeps today’s delete+put; `compact` rewrites a directory. No ML feature depends on this release. Milestone: 2.0.0. Label: `breaking`.
+Label: `milestone: 1.12.0`.
+
+**[#203](https://github.com/jose-compu/logosdb/issues/203): Neuralese memory storage for model latent vectors without text.**
+
+**[#123](https://github.com/jose-compu/logosdb/issues/123): Python `VectorClient` (upsert, query, fetch, delete, stats).**
+
+**[#125](https://github.com/jose-compu/logosdb/issues/125): LangChain adapter with persisted ids and metadata.**
+
+**[#126](https://github.com/jose-compu/logosdb/issues/126): LlamaIndex adapter with `get()` and filters.**
+
+**[#127](https://github.com/jose-compu/logosdb/issues/127): LangChain.js `VectorStore`.**
+
+### Later (unscheduled)
+
+No `milestone:` label yet. Target after 1.11.0 hardening unless reprioritized.
+
+**[#143](https://github.com/jose-compu/logosdb/issues/143): durable external-key sidecar `keys.bin`.**
+
+**[#170](https://github.com/jose-compu/logosdb/issues/170): `logosdb_replace` overwrites one id in place.**
+
+**[#171](https://github.com/jose-compu/logosdb/issues/171): optional `payload.bin` for label, `y`, and tag bits.**
+
+**[#199](https://github.com/jose-compu/logosdb/issues/199): scheduled benchmark run that fails on a regression of the core search numbers.**
+
+### 2.0.0, conditional: default flips and in-place `update`
+
+Ship **2.0.0** only if all four behavior changes in [#172](https://github.com/jose-compu/logosdb/issues/172) are accepted. Otherwise stop at 1.12.x.
+
+**Core vs bindings.** Breaking changes live in `include/logosdb/logosdb.h` and the on-disk contract. Bindings follow the C API. `logos-ml` stays a separate library and CLI in this repo until a future split.
+
+**Planned breaks (all four required).**
+
+1. `logosdb_search` and `logosdb_search_ts_range` reject `k` above `LOGOSDB_FILTER_MAX_K` (4,096).
+2. Timestamp range search skips empty timestamps by default (today opt-in via `skip_empty_ts`).
+3. `logosdb_open` takes an exclusive filesystem lock by default (today opt-in).
+4. `logosdb_update` overwrites in place and returns the same id (today delete+put). Migration: `logosdb_update_new_id` keeps today’s behavior; `compact` can rewrite a directory.
+
+**Exit criteria.** No open **Later** issue blocks a flip that depends on it (`keys.bin` / `replace` are not required for the four defaults). Lightweight benchmarks in section 5 still pass. README and `SECURITY.md` document migration. A 2.0.0 release note lists every default change.
+
+Label: `milestone: 2.0.0`. Label: `breaking`.
 
 ### `logos-ml` (this repository, label `logos-ml`)
 
-**logos-ml 0.1.0: workspace, manifest, embedder, envelope, keymap, lock.**  
-TypeScript ESM, Node ≥ 20, for the Node package. Node embedder is ONNX only. The model gate in section 5.2 writes the manifest the Node package will refuse if `runtime` is `breadbowl`. Workspace `flock`. JSON keymap until `keys.bin` exists. Six stores when the chosen model is single-vector; sixteen routing rows per passage only on the Python BreadBowl path.  
-Benchmark: embed 64 sentences with the selected ONNX model, batch 32, record sentences/sec, confirm sha256. The gate JSON is the acceptance artifact. Milestone: `logos-ml 0.1.0`.
+**[#200](https://github.com/jose-compu/logosdb/issues/200): model gate script (`bench/model-gate.json`); MiniLM default, BreadBowl opt-in measured only.** Milestone: `logos-ml 0.1.0`.
 
-**logos-ml 0.2.0: classifier.**  
-Zero-shot, nearest centroid, kNN vote, `unknown` on `min_score` and margin.  
-Benchmark: section 5.1 classifier, plus the model-gate macro-F1 row. Milestone: `logos-ml 0.2.0`.
+**[#173](https://github.com/jose-compu/logosdb/issues/173): workspace, manifest, ONNX embedder, envelope, keymap, lock (Node ESM).** Milestone: `logos-ml 0.1.0`.
 
-**logos-ml 0.3.0: clustering.**  
-Spherical k-means with a seeded RNG. kNN graph via `searchBatch` once 1.7.0 is in. Online leader. Cluster ids in `clusters/<run>.assign.json`.  
-Benchmark: section 5.1 clustering. Milestone: `logos-ml 0.3.0`.
+**[#174](https://github.com/jose-compu/logosdb/issues/174): classifier.** Milestone: `logos-ml 0.2.0`.
 
-**logos-ml 0.4.0: topics.**  
-UMAP+HDBSCAN under the measured row cap; kNN graph above it. c-TF-IDF and phrase MMR in the library.  
-Benchmark: section 5.1 topics. Milestone: `logos-ml 0.4.0`.
+**[#175](https://github.com/jose-compu/logosdb/issues/175): clustering (spherical k-means, kNN graph).** Milestone: `logos-ml 0.3.0`.
 
-**logos-ml 0.5.0: recommender.**  
-Decayed profile, deny-set of seen ids, user-user search, RRF, MMR. On Python BreadBowl, the deny-set expands to the 16 routing rows and `model.score` reranks only if the gate selected it.  
-Benchmark: section 5.1 recommender, including the rerank NDCG row. Milestone: `logos-ml 0.5.0`.
+**[#176](https://github.com/jose-compu/logosdb/issues/176): topics (c-TF-IDF, MMR; UMAP/HDBSCAN under the row cap).** Milestone: `logos-ml 0.4.0`.
 
-**logos-ml 0.6.0: scoring.**  
-Cosine, rubric, kNN regression, contrastive plus Platt, neighbor anomaly.  
-Benchmark: section 5.1 scoring. Milestone: `logos-ml 0.6.0`.
+**[#177](https://github.com/jose-compu/logosdb/issues/177): recommender (decayed profile, deny-set, MMR).** Milestone: `logos-ml 0.5.0`.
 
-**logos-ml 0.7.0: CLI and the lightweight bench.**  
-`init`, `ingest`, `classify`, `cluster`, `topics`, `recommend`, `score`, `eval`. `eval` runs section 5.1 and writes JSON. Node publish depends only on ONNX. The 100k run is optional. Milestone: `logos-ml 0.7.0`.
+**[#178](https://github.com/jose-compu/logosdb/issues/178): scoring.** Milestone: `logos-ml 0.6.0`.
 
-**logos-ml 0.8.0: Q-learning agent.**  
-Sidecar Q table, seeded ε-greedy and UCB, `sweep` via `searchBatch`.  
-Benchmark: section 5.1 gridworld against tabular Q. The gridworld does not load BreadBowl or ONNX. Milestone: `logos-ml 0.8.0`.
+**[#179](https://github.com/jose-compu/logosdb/issues/179): CLI and lightweight `eval` bench.** Milestone: `logos-ml 0.7.0`.
 
-**logos-ml 0.9.0 (Python): the same algorithms on NumPy.**  
-Calls the 1.8.0 Python binding. Runs the model gate. BreadBowl is the preferred default only when section 5.2 says so; otherwise the ONNX winner is the default and BreadBowl is an extra. No pickle. No Node subprocess. `hdbscan` and `umap-learn` are extras.  
-Benchmark: the same section 5.1 scripts, so Node and Python numbers are comparable, plus `bench/model-gate.json`. Milestone: `logos-ml 0.9.0 (Python)`.
+**[#180](https://github.com/jose-compu/logosdb/issues/180): Q-learning agent and `qtable.f32` sidecar.** Milestone: `logos-ml 0.8.0`.
 
-[#124](https://github.com/jose-compu/logosdb/issues/124) stays out of this roadmap. Library and CLI come first.
+**[#181](https://github.com/jose-compu/logosdb/issues/181): Python package with the same algorithms on NumPy.** Milestone: `logos-ml 0.9.0 (Python)`.
+
+Every `logos-ml` milestone ships the section 5.1 bench for that capability. Node publishes without Python or BreadBowl dependencies.
+
+### Unsorted
+
+Open issues with no `milestone:` label (not in a version section above).
+
+**[#182](https://github.com/jose-compu/logosdb/issues/182): umbrella tracking issue for this roadmap.**
+
+**[#186](https://github.com/jose-compu/logosdb/issues/186): auto-grow HNSW capacity (shipped in 1.8.0; issue still open).**
+
+**[#137](https://github.com/jose-compu/logosdb/issues/137), [#140](https://github.com/jose-compu/logosdb/issues/140), [#141](https://github.com/jose-compu/logosdb/issues/141), [#165](https://github.com/jose-compu/logosdb/issues/165): shipped in 1.8.0; GitHub issues still open with `milestone: 1.8.0`.**
+
+**[#124](https://github.com/jose-compu/logosdb/issues/124): HTTP data plane (out of scope for this roadmap).**
+
+**[#122](https://github.com/jose-compu/logosdb/issues/122): fetch-by-id (`logosdb_get`) documentation gap.**
+
+**[#133](https://github.com/jose-compu/logosdb/issues/133): post-1.2.0 logos-ml API / Node gaps.**
+
+**[#113](https://github.com/jose-compu/logosdb/issues/113), [#114](https://github.com/jose-compu/logosdb/issues/114): collaboration requests.**
+
+**[#115](https://github.com/jose-compu/logosdb/issues/115), [#116](https://github.com/jose-compu/logosdb/issues/116): release hygiene for older 1.x tags.**
+
+**[#118](https://github.com/jose-compu/logosdb/issues/118), [#119](https://github.com/jose-compu/logosdb/issues/119): documentation FAQs and examples index.**
+
+[#124](https://github.com/jose-compu/logosdb/issues/124) stays out of scoped work until library and CLI land. Library and CLI come first.
 
 ## 7. Open questions only the owner can answer
 
@@ -378,9 +439,9 @@ Benchmark: the same section 5.1 scripts, so Node and Python numbers are comparab
 
 ## 8. Answers to the original plan’s questions
 
-**MiniLM versus multilingual-e5.** Neither is the unmeasured default. The gate in section 5.2 picks the ONNX winner. MiniLM, bge-small, and e5-small are the candidates. English benches do not by themselves select e5.
+**MiniLM versus multilingual-e5.** MiniLM is the default. The gate in section 5.2 replaces it only on a measured win by the stated margins. bge-small and e5-small are the candidates. English benches do not by themselves select e5.
 
-**BreadBowl.** Preferred on Python only, and only after the gate. Not a Node backend. The published toolkit has no ONNX runtime, so the native-compatibility test is unmet.
+**BreadBowl.** Opt-in on Python only, never downloaded by default. Not a Node backend. The published toolkit has no ONNX runtime, so the native-compatibility test is unmet.
 
 **Corpus size.** Unknown. kNN-graph through `search_batch` is the large path. UMAP+HDBSCAN is the small path. The cutoff is whatever the bench records.
 
@@ -388,7 +449,7 @@ Benchmark: the same section 5.1 scripts, so Node and Python numbers are comparab
 
 **TypeScript or JS.** TypeScript for the Node library and the CLI, compiled to ESM.
 
-**Native APIs first, or ship on workarounds.** Land 1.7.0 before `logos-ml` 0.3 (the kNN graph) and before Python BreadBowl retrieval (16 `search_batch` queries per passage). `logos-ml` 0.1 and 0.2 may ship on today’s synchronous `search`. The classifier does not need BreadBowl.
+**Native APIs first, or ship on workarounds.** Done. 1.7.0 through 1.10.0 shipped the search, binding, and tuning APIs `logos-ml` needs. `logos-ml` 0.3 (kNN graph) and Python BreadBowl retrieval can start on native APIs. 1.11.0 hardening runs in parallel and does not block them. The classifier does not need BreadBowl.
 
 **First Q environment.** The 5×5 gridworld against tabular Q. MIND clicks are a later offline eval, not the acceptance bench.
 

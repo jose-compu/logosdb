@@ -33,7 +33,7 @@ HNSW_BYTES_PER_LINK = 9  # Average of 8-10 bytes per element per M
 # Default values
 DEFAULT_M = 16
 DEFAULT_EF_CONSTRUCTION = 200
-DEFAULT_EF_SEARCH = 50
+DEFAULT_EF_SEARCH = 1600
 DEFAULT_AVG_TEXT_BYTES = 200  # Average metadata text size per document
 
 

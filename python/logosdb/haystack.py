@@ -71,7 +71,7 @@ class LogosDBDocumentStore(DocumentStore):
         max_elements: Maximum capacity of the vector store (default: 1,000,000).
         ef_construction: HNSW build-time search width (default: 200).
         M: HNSW graph out-degree (default: 16).
-        ef_search: HNSW query-time search width (default: 50).
+        ef_search: HNSW query-time search width (default: 1600).
         use_cosine: Use cosine similarity instead of inner product.
                      When True, vectors are automatically L2-normalized.
     """
@@ -83,7 +83,7 @@ class LogosDBDocumentStore(DocumentStore):
         max_elements: int = 1_000_000,
         ef_construction: int = 200,
         M: int = 16,
-        ef_search: int = 50,
+        ef_search: int = 1600,
         use_cosine: bool = True,
     ) -> None:
         if not HAYSTACK_AVAILABLE:

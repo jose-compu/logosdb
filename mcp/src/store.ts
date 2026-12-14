@@ -49,6 +49,32 @@ interface LogosDB {
   /** Fetch a live row by id (logosdb ≥ 1.2.0). Throws if OOB or tombstoned. */
   get(id: number): Row;
   search(queryEmbedding: number[], topK?: number): SearchHit[];
+  search(
+    queryEmbedding: number[],
+    options: {
+      k?: number;
+      allow?: number[];
+      deny?: number[];
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      efSearch?: number;
+    },
+  ): SearchHit[];
+  searchBatch(
+    queries: number[][],
+    k: number,
+    filter?: {
+      allow?: number[];
+      deny?: number[];
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      efSearch?: number;
+    },
+  ): { ids: (number | null)[][]; scores: number[][] };
+  /** Live embeddings for the given ids (logosdb ≥ 1.7.0). One vector per id. */
+  getMany(ids: number[]): number[][];
   searchTsRange(
     queryEmbedding: number[],
     options?: { topK?: number; tsFrom?: string; tsTo?: string; candidateK?: number },
@@ -58,6 +84,35 @@ interface LogosDB {
   count(): number;
   countLive(): number;
   dim(): number;
+  stats(): {
+    rows_total: number;
+    rows_live: number;
+    tombstones: number;
+    index_elements: number;
+    wal_pending: number;
+    distance_metric: number;
+    storage_dtype: number;
+    put_success: number;
+    put_failed: number;
+    put_batch_success: number;
+    put_batch_failed: number;
+    search_success: number;
+    search_failed: number;
+    search_ts_success: number;
+    search_ts_failed: number;
+    delete_success: number;
+    delete_failed: number;
+    update_success: number;
+    update_failed: number;
+    sync_calls: number;
+    ef_search: number;
+    index_capacity: number;
+    max_capacity: number;
+    grow_events: number;
+    last_grow_ms: number;
+    tombstone_ratio: number;
+    compact_hint: boolean;
+  };
   close(): void;
 }
 

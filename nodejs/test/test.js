@@ -67,6 +67,7 @@ describe('LogosDB Node.js', function() {
     it('should export version', () => {
       assert.strictEqual(typeof VERSION, 'string');
       assert.ok(VERSION.match(/^\d+\.\d+\.\d+/));
+      assert.strictEqual(VERSION, '1.10.0');
     });
   });
 
@@ -201,6 +202,59 @@ describe('LogosDB Node.js', function() {
       assert.strictEqual(hits.length, 1);
       assert.strictEqual(hits[0].text, 'original');
       assert.ok(hits[0].score > 0.99, 'Self-similarity should be ~1.0');
+    });
+
+    it('search(vec, topK) unchanged with numeric second arg', () => {
+      const vec = randomUnitVector(64, 21);
+      db.put(vec, 'n');
+      const hits = db.search(vec, 3);
+      assert.ok(hits.length >= 1);
+    });
+
+    it('search with allow/deny/minScore filter object', () => {
+      const q = randomUnitVector(64, 22);
+      const near = randomUnitVector(64, 23);
+      const far = randomUnitVector(64, 24);
+      const idNear = db.put(near, 'near');
+      db.put(far, 'far');
+      const hits = db.search(q, { k: 5, deny: [idNear] });
+      for (const h of hits) {
+        assert.notStrictEqual(h.id, idNear);
+      }
+    });
+
+    it('searchBatch pads short rows with null and NaN', () => {
+      const v0 = randomUnitVector(64, 25);
+      const v1 = randomUnitVector(64, 26);
+      db.put(v0);
+      db.put(v1);
+      const batch = db.searchBatch([v0, v1], 4, { minScore: 2.0 });
+      assert.strictEqual(batch.ids.length, 2);
+      assert.strictEqual(batch.scores.length, 2);
+      for (let qi = 0; qi < 2; qi++) {
+        for (let kj = 0; kj < 4; kj++) {
+          if (batch.ids[qi][kj] === null) {
+            assert.ok(Number.isNaN(batch.scores[qi][kj]));
+          }
+        }
+      }
+    });
+
+    it('getMany matches get for live ids', () => {
+      const v0 = randomUnitVector(64, 27);
+      const v1 = randomUnitVector(64, 28);
+      const id0 = db.put(v0);
+      const id1 = db.put(v1);
+      const many = db.getMany([id0, id1]);
+      const row0 = db.get(id0);
+      const row1 = db.get(id1);
+      assert.strictEqual(many.length, 2);
+      assert.strictEqual(many[0].length, 64);
+      for (let d = 0; d < 64; d++) {
+        assert.ok(Math.abs(many[0][d] - row0.embedding[d]) < 1e-4);
+        assert.ok(Math.abs(many[1][d] - row1.embedding[d]) < 1e-4);
+      }
+      assert.ok(row0.embedding instanceof Float32Array);
     });
   });
 
@@ -510,6 +564,120 @@ describe('LogosDB Node.js', function() {
       const row = JSON.parse(lines[0]);
       assert.strictEqual(row.id, 0);
       assert.strictEqual(row.text, 'row0');
+      db.close();
+    });
+  });
+
+  describe('capacity and async (1.8.0)', () => {
+    let dbPath;
+
+    afterEach(() => {
+      cleanup(dbPath);
+    });
+
+    it('grows past maxElements and reopens', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 16, efSearch: 64 });
+      for (let i = 0; i < 20; i++) {
+        db.put(randomUnitVector(8, 500 + i));
+      }
+      assert.strictEqual(db.indexCapacity(), 32);
+      db.close();
+      const db2 = new DB(dbPath, { dim: 8, maxElements: 16, efSearch: 64 });
+      assert.strictEqual(db2.indexCapacity(), 32);
+      db2.close();
+    });
+
+    it('rejects insert over maxCapacity', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 16, maxCapacity: 20 });
+      for (let i = 0; i < 20; i++) {
+        db.put(randomUnitVector(8, 600 + i));
+      }
+      assert.throws(() => db.put(randomUnitVector(8, 699)), /hnsw capacity cap exceeded/);
+      assert.strictEqual(db.count(), 20);
+      db.close();
+    });
+
+    it('accepts Float32Array in and out', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 4, maxElements: 64 });
+      const vec = Float32Array.from(randomUnitVector(4, 1));
+      const id = db.put(vec, 'f32');
+      const row = db.get(id);
+      assert.ok(row.embedding instanceof Float32Array);
+      assert.strictEqual(row.embedding.length, 4);
+      db.close();
+    });
+
+    it('searchAsync matches sync search', async () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64 });
+      const q = randomUnitVector(8, 7);
+      db.put(randomUnitVector(8, 8), 'a');
+      db.put(q, 'b');
+      const sync = db.search(q, 2);
+      const asyncHits = await db.searchAsync(q, 2);
+      assert.strictEqual(sync.length, asyncHits.length);
+      assert.strictEqual(sync[0].id, asyncHits[0].id);
+      db.close();
+    });
+
+    it('putBatchAsync matches putBatch', async () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 4, maxElements: 64 });
+      const flat = [];
+      for (let i = 0; i < 3; i++) flat.push(...randomUnitVector(4, 20 + i));
+      const syncIds = db.putBatch(flat, 3);
+      const db2Path = createTempDir();
+      const db2 = new DB(db2Path, { dim: 4, maxElements: 64 });
+      const asyncIds = await db2.putBatchAsync(Float32Array.from(flat), 3);
+      assert.deepStrictEqual(syncIds, asyncIds);
+      db.close();
+      db2.close();
+      cleanup(db2Path);
+    });
+
+    it('setEfSearch updates stats and per-query efSearch does not leak', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64, efSearch: 64 });
+      const q = randomUnitVector(8, 701);
+      db.put(randomUnitVector(8, 702));
+      db.setEfSearch(96);
+      assert.strictEqual(db.stats().ef_search, 96);
+      db.search(q, { k: 2, efSearch: 24 });
+      assert.strictEqual(db.stats().ef_search, 96);
+      db.close();
+    });
+
+    it('rejects invalid efSearch', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64 });
+      const q = randomUnitVector(8, 703);
+      assert.throws(() => db.setEfSearch(0), /ef_search/);
+      assert.throws(() => db.search(q, { k: 2, efSearch: 5000 }), /ef_search/);
+      db.close();
+    });
+
+    it('stats reports capacity growth and tombstones', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 4, maxElements: 16 });
+      for (let i = 0; i < 65; i++) db.put(randomUnitVector(4, 800 + i));
+      const s = db.stats();
+      assert.strictEqual(s.grow_events, 3);
+      assert.strictEqual(s.index_capacity, db.indexCapacity());
+      assert.strictEqual(s.index_capacity, 128);
+      db.close();
+    });
+
+    it('searchAsync supports efSearch filter options', async () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 8, maxElements: 64 });
+      const q = randomUnitVector(8, 704);
+      db.put(q, 'target');
+      const sync = db.search(q, { k: 2, efSearch: 32 });
+      const asyncHits = await db.searchAsync(q, { k: 2, efSearch: 32 });
+      assert.strictEqual(sync[0].id, asyncHits[0].id);
       db.close();
     });
   });

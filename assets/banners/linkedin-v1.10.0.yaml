@@ -1,0 +1,20 @@
+version: "1.10.0"
+title: "Operability: ef_search and stats"
+date: "2026-12-14"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "Tune recall per query. See capacity and tombstones in stats()."
+highlights:
+  - name: "Runtime ef_search"
+    desc: "Raise or lower the HNSW beam per call or with set_ef_search — no reopen."
+  - name: "Default ef_search 1600"
+    desc: "Library default matches measured recall on 100k×128 unfiltered search."
+  - name: "stats() capacity"
+    desc: "grow_events, index_capacity, tombstone_ratio, and compact_hint in one snapshot."
+  - name: "MCP ef_search"
+    desc: "Optional per-query beam on logosdb_search and logosdb_search_batch."
+packages:
+  - { label: "PyPI logosdb",           version: "1.10.0" }
+  - { label: "npm logosdb",            version: "1.10.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.10" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"

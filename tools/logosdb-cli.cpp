@@ -916,7 +916,14 @@ static int cmd_stats(const std::string& db_path, bool json)
         printf("  \"delete_failed\": %" PRIu64 ",\n", s.delete_failed);
         printf("  \"update_success\": %" PRIu64 ",\n", s.update_success);
         printf("  \"update_failed\": %" PRIu64 ",\n", s.update_failed);
-        printf("  \"sync_calls\": %" PRIu64 "\n", s.sync_calls);
+        printf("  \"sync_calls\": %" PRIu64 ",\n", s.sync_calls);
+        printf("  \"ef_search\": %d,\n", s.ef_search);
+        printf("  \"index_capacity\": %" PRIu64 ",\n", s.index_capacity);
+        printf("  \"max_capacity\": %" PRIu64 ",\n", s.max_capacity);
+        printf("  \"grow_events\": %" PRIu64 ",\n", s.grow_events);
+        printf("  \"last_grow_ms\": %" PRIu64 ",\n", s.last_grow_ms);
+        printf("  \"tombstone_ratio\": %.6f,\n", s.tombstone_ratio);
+        printf("  \"compact_hint\": %s\n", s.compact_hint ? "true" : "false");
         printf("}\n");
         return 0;
     }
@@ -948,6 +955,14 @@ static int cmd_stats(const std::string& db_path, bool json)
            s.update_success,
            s.update_failed);
     printf("sync_calls                     : %" PRIu64 "\n", s.sync_calls);
+    printf("ef_search                      : %d\n", s.ef_search);
+    printf("index_capacity                 : %" PRIu64 "\n", s.index_capacity);
+    printf("max_capacity                   : %" PRIu64 "\n", s.max_capacity);
+    printf("grow_events / last_grow_ms     : %" PRIu64 " / %" PRIu64 "\n",
+           s.grow_events,
+           s.last_grow_ms);
+    printf("tombstone_ratio                : %.4f\n", s.tombstone_ratio);
+    printf("compact_hint                   : %s\n", s.compact_hint ? "yes" : "no");
     return 0;
 }
 

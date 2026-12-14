@@ -1,0 +1,28 @@
+{
+  "fixture": {
+    "n_vectors": 10000,
+    "dim": 128,
+    "n_queries": 100,
+    "seed": 42
+  },
+  "unfiltered_recall_at_10_mean": 0.6030000000000002,
+  "search_latency_s": {
+    "p50": 9.48384999972518e-05,
+    "p95": 0.00012210100000231705
+  },
+  "allow_10pct": {
+    "recall_at_k_mean": 1.0
+  },
+  "allow_1pct": {
+    "recall_at_k_mean": 1.0
+  },
+  "search_batch_100_s": 0.00833154599999375,
+  "search_serial_100_s": 0.008525435999999331,
+  "get_many_100_s": 2.96110000022054e-05,
+  "get_serial_100_s": 6.420799999773408e-05,
+  "min_score_above_all_hits_rows": 0,
+  "ids_batch_shape": [
+    100,
+    10
+  ]
+}

@@ -4,7 +4,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -102,6 +104,7 @@ PYBIND11_MODULE(_core, m)
                  [](const std::string& path,
                     int dim,
                     size_t max_elements,
+                    size_t max_capacity,
                     int ef_construction,
                     int M,
                     int ef_search,
@@ -111,6 +114,7 @@ PYBIND11_MODULE(_core, m)
                      logosdb::Options o;
                      o.dim = dim;
                      o.max_elements = max_elements;
+                     o.max_capacity = max_capacity;
                      o.ef_construction = ef_construction;
                      o.M = M;
                      o.ef_search = ef_search;
@@ -121,9 +125,10 @@ PYBIND11_MODULE(_core, m)
              py::arg("path"),
              py::arg("dim"),
              py::arg("max_elements") = 1000000,
+             py::arg("max_capacity") = 0,
              py::arg("ef_construction") = 200,
              py::arg("M") = 16,
-             py::arg("ef_search") = 50,
+             py::arg("ef_search") = 1600,
              py::arg("distance") = LOGOSDB_DIST_IP,
              py::arg("dtype") = LOGOSDB_DTYPE_FLOAT32,
              R"doc(Open or create a database at `path`.
@@ -131,10 +136,11 @@ PYBIND11_MODULE(_core, m)
 Args:
     path: directory to store vectors/metadata/index files.
     dim: vector dimensionality. Fixed at creation; enforced on reopen.
-    max_elements: HNSW capacity (default 1,000,000).
+    max_elements: initial HNSW capacity (default 1,000,000); doubles when full.
+    max_capacity: optional hard slot cap (0 = unlimited; not persisted on disk).
     ef_construction: HNSW build-time search width (default 200).
     M: HNSW graph out-degree (default 16).
-    ef_search: HNSW query-time search width (default 50).
+    ef_search: HNSW query-time search width (default 1600).
     distance: distance metric (DIST_IP, DIST_COSINE, or DIST_L2; default DIST_IP).
     dtype: on-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, or DTYPE_INT8; default DTYPE_FLOAT32).
            Must match when reopening an existing database.
@@ -272,13 +278,179 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
              "Fetch a live row by id. Returns Row(id, embedding, text, timestamp). "
              "Raises RuntimeError if the id is out of range or tombstoned.")
 
+        .def("set_ef_search",
+             &logosdb::DB::set_ef_search,
+             py::arg("ef"),
+             "Set the stored HNSW query beam (1..4096).")
+
         .def(
             "search",
-            [](logosdb::DB& self, FloatArray query, int top_k)
-            { return self.search(to_vector(query, "query"), top_k); },
+            [](logosdb::DB& self,
+               FloatArray query,
+               int top_k,
+               py::object allow,
+               py::object deny,
+               py::object min_score,
+               const std::string& ts_from,
+               const std::string& ts_to,
+               bool skip_empty_ts,
+               py::object ef_search)
+            {
+                auto qv = to_vector(query, "query");
+                const bool use_filter =
+                    !(allow.is_none() && deny.is_none() && min_score.is_none() && ts_from.empty() &&
+                      ts_to.empty() && !skip_empty_ts && ef_search.is_none());
+                if (!use_filter)
+                {
+                    py::gil_scoped_release release;
+                    return self.search(qv, top_k);
+                }
+                logosdb_id_filter_t f;
+                logosdb_id_filter_init(&f);
+                std::vector<uint64_t> allow_copy;
+                std::vector<uint64_t> deny_copy;
+                if (!allow.is_none())
+                {
+                    auto arr = allow.cast<py::array_t<uint64_t, py::array::c_style>>();
+                    auto r = arr.request();
+                    allow_copy.assign(static_cast<const uint64_t*>(r.ptr),
+                                      static_cast<const uint64_t*>(r.ptr) + r.size);
+                    f.allow = allow_copy.data();
+                    f.n_allow = allow_copy.size();
+                }
+                if (!deny.is_none())
+                {
+                    auto arr = deny.cast<py::array_t<uint64_t, py::array::c_style>>();
+                    auto r = arr.request();
+                    deny_copy.assign(static_cast<const uint64_t*>(r.ptr),
+                                     static_cast<const uint64_t*>(r.ptr) + r.size);
+                    f.deny = deny_copy.data();
+                    f.n_deny = deny_copy.size();
+                }
+                if (!min_score.is_none())
+                    f.min_score = min_score.cast<float>();
+                if (!ts_from.empty())
+                    f.ts_from = ts_from.c_str();
+                if (!ts_to.empty())
+                    f.ts_to = ts_to.c_str();
+                f.skip_empty_ts = skip_empty_ts ? 1 : 0;
+                if (!ef_search.is_none())
+                    f.ef_search = ef_search.cast<int>();
+                py::gil_scoped_release release;
+                return self.search_filtered(qv, top_k, f);
+            },
             py::arg("query"),
             py::arg("top_k") = 5,
-            "Top-k approximate nearest-neighbor search. Returns list[SearchHit].")
+            py::kw_only(),
+            py::arg("allow") = py::none(),
+            py::arg("deny") = py::none(),
+            py::arg("min_score") = py::none(),
+            py::arg("ts_from") = "",
+            py::arg("ts_to") = "",
+            py::arg("skip_empty_ts") = false,
+            py::arg("ef_search") = py::none(),
+            "Top-k search, optionally with id/score/timestamp filters.")
+
+        .def(
+            "search_batch",
+            [](logosdb::DB& self,
+               FloatArray queries,
+               int k,
+               py::object allow,
+               py::object deny,
+               py::object min_score,
+               const std::string& ts_from,
+               const std::string& ts_to,
+               bool skip_empty_ts,
+               py::object ef_search)
+            {
+                auto buf = queries.request();
+                if (buf.ndim != 2)
+                    throw py::value_error("queries must be 2-D float32");
+                const int n = static_cast<int>(buf.shape[0]);
+                const int dim = static_cast<int>(buf.shape[1]);
+                if (dim != self.dim())
+                    throw py::value_error("query dimension mismatch");
+                std::vector<float> flat(static_cast<size_t>(n) * static_cast<size_t>(dim));
+                std::memcpy(flat.data(), buf.ptr, flat.size() * sizeof(float));
+                logosdb_id_filter_t f;
+                logosdb_id_filter_init(&f);
+                std::vector<uint64_t> allow_copy;
+                std::vector<uint64_t> deny_copy;
+                if (!allow.is_none())
+                {
+                    auto arr = allow.cast<py::array_t<uint64_t, py::array::c_style>>();
+                    auto r = arr.request();
+                    allow_copy.assign(static_cast<const uint64_t*>(r.ptr),
+                                      static_cast<const uint64_t*>(r.ptr) + r.size);
+                    f.allow = allow_copy.data();
+                    f.n_allow = allow_copy.size();
+                }
+                if (!deny.is_none())
+                {
+                    auto arr = deny.cast<py::array_t<uint64_t, py::array::c_style>>();
+                    auto r = arr.request();
+                    deny_copy.assign(static_cast<const uint64_t*>(r.ptr),
+                                     static_cast<const uint64_t*>(r.ptr) + r.size);
+                    f.deny = deny_copy.data();
+                    f.n_deny = deny_copy.size();
+                }
+                if (!min_score.is_none())
+                    f.min_score = min_score.cast<float>();
+                if (!ts_from.empty())
+                    f.ts_from = ts_from.c_str();
+                if (!ts_to.empty())
+                    f.ts_to = ts_to.c_str();
+                f.skip_empty_ts = skip_empty_ts ? 1 : 0;
+                if (!ef_search.is_none())
+                    f.ef_search = ef_search.cast<int>();
+                logosdb::DB::SearchBatchResult batch;
+                {
+                    py::gil_scoped_release release;
+                    batch = self.search_batch(flat, n, k, f);
+                }
+                std::vector<py::ssize_t> shape{n, k};
+                py::array_t<uint64_t> ids(shape);
+                py::array_t<float> scores(shape);
+                std::memcpy(
+                    ids.mutable_data(), batch.ids.data(), batch.ids.size() * sizeof(uint64_t));
+                std::memcpy(scores.mutable_data(),
+                            batch.scores.data(),
+                            batch.scores.size() * sizeof(float));
+                return py::make_tuple(ids, scores);
+            },
+            py::arg("queries"),
+            py::arg("k") = 10,
+            py::kw_only(),
+            py::arg("allow") = py::none(),
+            py::arg("deny") = py::none(),
+            py::arg("min_score") = py::none(),
+            py::arg("ts_from") = "",
+            py::arg("ts_to") = "",
+            py::arg("skip_empty_ts") = false,
+            py::arg("ef_search") = py::none(),
+            "Batch filtered search; returns (ids, scores) shaped (n, k).")
+
+        .def(
+            "get_many",
+            [](logosdb::DB& self, py::array_t<uint64_t, py::array::c_style> ids)
+            {
+                auto r = ids.request();
+                std::vector<uint64_t> idv(r.size);
+                std::memcpy(idv.data(), r.ptr, idv.size() * sizeof(uint64_t));
+                std::vector<float> flat;
+                {
+                    py::gil_scoped_release release;
+                    flat = self.get_many(idv);
+                }
+                const int dim = self.dim();
+                std::vector<py::ssize_t> out_shape{static_cast<py::ssize_t>(idv.size()), dim};
+                py::array_t<float> out(out_shape);
+                std::memcpy(out.mutable_data(), flat.data(), flat.size() * sizeof(float));
+                return out;
+            },
+            py::arg("ids"),
+            "Fetch embeddings for many ids; shape (n, dim) float32.")
 
         .def(
             "search_ts_range",
@@ -287,15 +459,18 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                int top_k,
                const std::string& ts_from,
                const std::string& ts_to,
-               int candidate_k) {
+               int candidate_k,
+               bool skip_empty_ts)
+            {
                 return self.search_ts_range(
-                    to_vector(query, "query"), top_k, ts_from, ts_to, candidate_k);
+                    to_vector(query, "query"), top_k, ts_from, ts_to, candidate_k, skip_empty_ts);
             },
             py::arg("query"),
             py::arg("top_k") = 5,
             py::arg("ts_from") = "",
             py::arg("ts_to") = "",
             py::arg("candidate_k") = 0,
+            py::arg("skip_empty_ts") = false,
             R"doc(Search with timestamp range filter.
 
 Args:
@@ -308,6 +483,8 @@ Args:
 Returns:
     list[SearchHit]: filtered results sorted by score.
 )doc")
+
+        .def("index_capacity", &logosdb::DB::index_capacity, "Current HNSW slot capacity.")
 
         .def("count", &logosdb::DB::count, "Total row count including tombstoned rows.")
 
@@ -344,6 +521,13 @@ Returns:
                 d["update_success"] = s.update_success;
                 d["update_failed"] = s.update_failed;
                 d["sync_calls"] = s.sync_calls;
+                d["ef_search"] = s.ef_search;
+                d["index_capacity"] = s.index_capacity;
+                d["max_capacity"] = s.max_capacity;
+                d["grow_events"] = s.grow_events;
+                d["last_grow_ms"] = s.last_grow_ms;
+                d["tombstone_ratio"] = s.tombstone_ratio;
+                d["compact_hint"] = s.compact_hint != 0;
                 return d;
             },
             "Operation counters and store health fields.")

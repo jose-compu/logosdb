@@ -5,9 +5,9 @@
 #include <stdint.h>
 
 #define LOGOSDB_VERSION_MAJOR 1
-#define LOGOSDB_VERSION_MINOR 5
-#define LOGOSDB_VERSION_PATCH 1
-#define LOGOSDB_VERSION_STRING "1.5.1"
+#define LOGOSDB_VERSION_MINOR 10
+#define LOGOSDB_VERSION_PATCH 0
+#define LOGOSDB_VERSION_STRING "1.10.0"
 
 /* Distance metrics for vector similarity search */
 #define LOGOSDB_DIST_IP 0     /* Inner product (default, requires L2-normalized vectors) */
@@ -38,6 +38,12 @@ extern "C"
 
     void logosdb_options_set_dim(logosdb_options_t* opts, int dim);
     void logosdb_options_set_max_elements(logosdb_options_t* opts, size_t n);
+
+    /* 0 = no hard cap (default). A positive value is the maximum HNSW slot count.
+     * On a new database, max_elements must be <= max_capacity when max_capacity > 0.
+     * Not stored. Pass it again on every open. */
+    void logosdb_options_set_max_capacity(logosdb_options_t* opts, size_t n);
+
     void logosdb_options_set_ef_construction(logosdb_options_t* opts, int ef);
     void logosdb_options_set_M(logosdb_options_t* opts, int M);
     void logosdb_options_set_ef_search(logosdb_options_t* opts, int ef);
@@ -102,7 +108,23 @@ extern "C"
         uint64_t update_success;
         uint64_t update_failed;
         uint64_t sync_calls;
+        uint64_t index_capacity;
+        uint64_t max_capacity; /* 0 = none; open-time option, not stored */
+        uint64_t grow_events;
+        uint64_t last_grow_ms;
+        double tombstone_ratio; /* tombstones / rows_total, 0 when rows_total is 0 */
+        int compact_hint;       /* 1 when tombstone_ratio > 0.3 */
+        int ef_search;          /* stored beam, not a per-query override */
     } logosdb_stats_t;
+
+    /* 1.9.0 callers: pass this to logosdb_stats_ex to avoid writing capacity fields. */
+#define LOGOSDB_STATS_V1_BYTES ((size_t)offsetof(logosdb_stats_t, index_capacity))
+    /* Alias for LOGOSDB_STATS_V1_BYTES. */
+#define LOGOSDB_STATS_V0_BYTES LOGOSDB_STATS_V1_BYTES
+
+    /* Snapshot counters and store health into *out. Only writes fields that fit in out_bytes.
+     * Returns 0 on success, -1 if db or out is NULL or out_bytes is 0. */
+    int logosdb_stats_ex(const logosdb_t* db, logosdb_stats_t* out, size_t out_bytes);
 
     /* Snapshot counters and store health fields into *out (unchanged if db or out is NULL). */
     void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out);
@@ -203,6 +225,63 @@ extern "C"
                                                      const char* ts_to_iso8601,
                                                      int candidate_k,
                                                      char** errptr);
+
+    logosdb_search_result_t* logosdb_search_ts_range_ex(logosdb_t* db,
+                                                        const float* query,
+                                                        int dim,
+                                                        int top_k,
+                                                        const char* ts_from_iso8601,
+                                                        const char* ts_to_iso8601,
+                                                        int candidate_k,
+                                                        int skip_empty_ts,
+                                                        char** errptr);
+
+    /* Current HNSW slot capacity (after any growth). 0 if db is NULL. */
+    size_t logosdb_index_capacity(const logosdb_t* db);
+
+    /* Runtime HNSW query beam (1..LOGOSDB_EF_SEARCH_MAX). Not stored in the index file. */
+    int logosdb_set_ef_search(logosdb_t* db, int ef, char** errptr);
+
+#define LOGOSDB_EF_SEARCH_MAX 4096
+#define LOGOSDB_FILTER_MAX_K 4096
+#define LOGOSDB_SEARCH_BATCH_MAX_N 65536
+#define LOGOSDB_EXACT_SCAN_MAX_IDS 4096
+#define LOGOSDB_EXACT_SCAN_MAX_BYTES (10000u * 1024u) /* 10,000 KB */
+
+    typedef struct logosdb_id_filter_t
+    {
+        const uint64_t* allow; /* NULL and n_allow == 0: every live id */
+        size_t n_allow;
+        const uint64_t* deny; /* NULL and n_deny == 0: deny nothing */
+        size_t n_deny;
+        float min_score;     /* NaN: no cut. Compared to SearchHit.score */
+        int skip_empty_ts;   /* 0 or 1. 0 matches today's ts filter */
+        const char* ts_from; /* NULL or ISO-8601, inclusive */
+        const char* ts_to;
+        int ef_search; /* 0 = database value; otherwise 1..LOGOSDB_EF_SEARCH_MAX */
+    } logosdb_id_filter_t;
+
+    void logosdb_id_filter_init(logosdb_id_filter_t* f);
+
+    logosdb_search_result_t* logosdb_search_filtered(logosdb_t* db,
+                                                     const float* query,
+                                                     int dim,
+                                                     int top_k,
+                                                     const logosdb_id_filter_t* f,
+                                                     char** errptr);
+
+    int logosdb_search_batch(logosdb_t* db,
+                             const float* queries,
+                             int n,
+                             int dim,
+                             int k,
+                             const logosdb_id_filter_t* f,
+                             uint64_t* out_ids,
+                             float* out_scores,
+                             char** errptr);
+
+    int logosdb_get_many(
+        logosdb_t* db, const uint64_t* ids, size_t n, float* out, size_t out_cap, char** errptr);
 
     int logosdb_result_count(const logosdb_search_result_t* r);
     uint64_t logosdb_result_id(const logosdb_search_result_t* r, int i);
@@ -308,9 +387,10 @@ struct Options
 {
     int dim = 0;
     size_t max_elements = 1000000;
+    size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 50;
+    int ef_search = 1600;
     int distance = LOGOSDB_DIST_IP;    /* IP, COSINE, or L2 */
     int dtype = LOGOSDB_DTYPE_FLOAT32; /* FLOAT32, FLOAT16, or INT8 */
 };
@@ -342,6 +422,8 @@ class DB
             logosdb_options_set_dim(o, opts.dim);
         if (opts.max_elements > 0)
             logosdb_options_set_max_elements(o, opts.max_elements);
+        if (opts.max_capacity > 0)
+            logosdb_options_set_max_capacity(o, opts.max_capacity);
         if (opts.ef_construction > 0)
             logosdb_options_set_ef_construction(o, opts.ef_construction);
         if (opts.M > 0)
@@ -577,23 +659,29 @@ class DB
      *
      * Timestamp format: ISO 8601 strings (e.g., "2025-01-01T00:00:00Z").
      */
+    size_t index_capacity() const { return logosdb_index_capacity(db_); }
+
+    void set_ef_search(int ef);
+
     std::vector<SearchHit> search_ts_range(const std::vector<float>& query,
                                            int top_k,
                                            const std::string& ts_from,
                                            const std::string& ts_to,
-                                           int candidate_k = 0)
+                                           int candidate_k = 0,
+                                           bool skip_empty_ts = false)
     {
         char* err = nullptr;
         int ck = candidate_k > 0 ? candidate_k : top_k * 10;
         logosdb_search_result_t* r =
-            logosdb_search_ts_range(db_,
-                                    query.data(),
-                                    (int)query.size(),
-                                    top_k,
-                                    ts_from.empty() ? nullptr : ts_from.c_str(),
-                                    ts_to.empty() ? nullptr : ts_to.c_str(),
-                                    ck,
-                                    &err);
+            logosdb_search_ts_range_ex(db_,
+                                       query.data(),
+                                       (int)query.size(),
+                                       top_k,
+                                       ts_from.empty() ? nullptr : ts_from.c_str(),
+                                       ts_to.empty() ? nullptr : ts_to.c_str(),
+                                       ck,
+                                       skip_empty_ts ? 1 : 0,
+                                       &err);
         if (err)
         {
             std::string msg(err);
@@ -619,6 +707,21 @@ class DB
         logosdb_result_free(r);
         return hits;
     }
+
+    std::vector<SearchHit>
+    search_filtered(const std::vector<float>& query, int top_k, const logosdb_id_filter_t& f);
+
+    struct SearchBatchResult
+    {
+        std::vector<uint64_t> ids;
+        std::vector<float> scores;
+    };
+    SearchBatchResult search_batch(const std::vector<float>& queries_flat,
+                                   int n,
+                                   int k,
+                                   const logosdb_id_filter_t& f);
+
+    std::vector<float> get_many(const std::vector<uint64_t>& ids);
 
     size_t count() const { return logosdb_count(db_); }
     size_t count_live() const { return logosdb_count_live(db_); }

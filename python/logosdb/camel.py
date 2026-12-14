@@ -25,7 +25,7 @@ class LogosDBVectorMemory:
         max_elements: int = 1_000_000,
         ef_construction: int = 200,
         M: int = 16,
-        ef_search: int = 50,
+        ef_search: int = 1600,
     ) -> None:
         self._uri = uri
         self._dim = dim

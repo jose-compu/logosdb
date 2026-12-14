@@ -8,7 +8,10 @@ cd "$ROOT"
 
 X="$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)"
 A="$(node -p "require('./mcp/package.json').version")"
+series="${X%.*}.x"
 fail() { echo "MISMATCH: $1"; exit 1; }
+
+grep -F "| ${series}" SECURITY.md || fail "SECURITY.md supported versions"
 
 grep -q "project(logosdb VERSION $X " CMakeLists.txt || fail CMakeLists.txt
 grep -q "LOGOSDB_VERSION_STRING \"$X\"" include/logosdb/logosdb.h || fail logosdb.h

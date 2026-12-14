@@ -49,7 +49,7 @@ class DB {
    * @param {number} [options.maxElements=1000000] - Maximum capacity
    * @param {number} [options.efConstruction=200] - HNSW construction parameter
    * @param {number} [options.M=16] - HNSW M parameter
-   * @param {number} [options.efSearch=50] - HNSW search parameter
+   * @param {number} [options.efSearch=1600] - HNSW search parameter
    * @param {number} [options.distance=DIST_IP] - Distance metric (DIST_IP, DIST_COSINE, DIST_L2)
    * @param {number} [options.dtype=DTYPE_FLOAT32] - On-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, DTYPE_INT8)
    */
@@ -87,10 +87,68 @@ class DB {
    * @param {number} [topK=10] - Number of results
    * @returns {SearchHit[]} Search results
    */
-  search(queryEmbedding, topK = 10) {
+  search(queryEmbedding, topKOrOptions = 10) {
     this._checkClosed();
     assertDim(queryEmbedding, this.dim(), 'search');
-    return this._db.search(queryEmbedding, topK);
+    if (typeof topKOrOptions === 'number') {
+      return this._db.search(queryEmbedding, topKOrOptions);
+    }
+    if (typeof topKOrOptions === 'object' && topKOrOptions !== null) {
+      return this._db.searchFiltered(queryEmbedding, topKOrOptions);
+    }
+    throw new TypeError('search second argument must be a number or filter options object');
+  }
+
+  searchBatch(queries, k, filter) {
+    this._checkClosed();
+    return this._db.searchBatch(queries, k, filter || {});
+  }
+
+  /**
+   * Set the stored HNSW query beam (1..4096).
+   * @param {number} ef
+   */
+  setEfSearch(ef) {
+    this._checkClosed();
+    this._db.setEfSearch(ef);
+  }
+
+  getMany(ids) {
+    this._checkClosed();
+    const flat = this._db.getMany(ids);
+    const dim = this.dim();
+    const rows = [];
+    for (let i = 0; i < ids.length; i++) {
+      const start = i * dim;
+      rows.push(Array.from(flat.subarray(start, start + dim)));
+    }
+    return rows;
+  }
+
+  putBatch(embeddings, n, texts, timestamps) {
+    this._checkClosed();
+    return this._db.putBatch(embeddings, n, texts, timestamps);
+  }
+
+  putBatchAsync(embeddings, n, texts, timestamps) {
+    this._checkClosed();
+    return this._db.putBatchAsync(embeddings, n, texts, timestamps);
+  }
+
+  searchAsync(queryEmbedding, topKOrOptions = 10) {
+    this._checkClosed();
+    assertDim(queryEmbedding, this.dim(), 'searchAsync');
+    return this._db.searchAsync(queryEmbedding, topKOrOptions);
+  }
+
+  searchBatchAsync(queries, k, filter) {
+    this._checkClosed();
+    return this._db.searchBatchAsync(queries, k, filter);
+  }
+
+  indexCapacity() {
+    this._checkClosed();
+    return this._db.indexCapacity();
   }
 
   /**
@@ -289,8 +347,13 @@ function compact(src, dst) {
 }
 
 function assertDim(embedding, dim, op) {
-  if (!Array.isArray(embedding)) {
-    throw new Error(`${op}: embedding must be a number array`);
+  const isArray = Array.isArray(embedding);
+  const isF32 =
+    ArrayBuffer.isView(embedding) &&
+    embedding.constructor &&
+    embedding.constructor.name === 'Float32Array';
+  if (!isArray && !isF32) {
+    throw new Error(`${op}: embedding must be a number array or Float32Array`);
   }
   if (embedding.length !== dim) {
     throw new Error(

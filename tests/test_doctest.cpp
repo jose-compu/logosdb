@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace std::string_literals;
@@ -2156,3 +2158,584 @@ TEST_SUITE("scoring")
     }
 
 }  // TEST_SUITE("scoring")
+
+TEST_SUITE("search_primitives")
+{
+    static logosdb_id_filter_t make_filter()
+    {
+        logosdb_id_filter_t f;
+        logosdb_id_filter_init(&f);
+        return f;
+    }
+
+    TEST_CASE("search_filtered: deny-only drops nearest")
+    {
+        std::string path = tmp_path("logosdb_test_deny");
+        std::filesystem::remove_all(path);
+        const int dim = 16;
+        logosdb::DB db(path, {.dim = dim, .ef_search = 50});
+        auto q = unit_vec(dim, 7001);
+        auto near = unit_vec(dim, 7002);
+        auto far = unit_vec(dim, 7003);
+        uint64_t id_near = db.put(near, "near");
+        db.put(far, "far");
+
+        logosdb_id_filter_t f = make_filter();
+        uint64_t deny[] = {id_near};
+        f.deny = deny;
+        f.n_deny = 1;
+
+        auto hits = db.search_filtered(q, 5, f);
+        CHECK(hits.size() >= 1);
+        for (auto& h : hits)
+            CHECK(h.id != id_near);
+
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("set_ef_search: runtime update and stats")
+    {
+        std::string path = tmp_path("logosdb_test_set_ef");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4, .ef_search = 64});
+        db.put(unit_vec(4, 7050));
+        db.set_ef_search(128);
+        auto s = db.get_stats();
+        CHECK(s.ef_search == 128);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("logosdb_set_ef_search rejects out of range")
+    {
+        std::string path = tmp_path("logosdb_test_ef_range");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4});
+        char* err = nullptr;
+        CHECK(logosdb_set_ef_search(db.handle(), 0, &err) == -1);
+        if (err)
+        {
+            CHECK(std::string(err).find("ef_search") != std::string::npos);
+            free(err);
+            err = nullptr;
+        }
+        CHECK(logosdb_set_ef_search(db.handle(), 5000, &err) == -1);
+        if (err)
+            free(err);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_filtered: per-query ef_search does not leak")
+    {
+        std::string path = tmp_path("logosdb_test_ef_leak");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .ef_search = 64});
+        for (int i = 0; i < 6; ++i)
+            db.put(unit_vec(dim, 7060 + i));
+        auto q = unit_vec(dim, 7061);
+        logosdb_id_filter_t f = make_filter();
+        f.ef_search = 32;
+        (void)db.search_filtered(q, 2, f);
+        CHECK(db.get_stats().ef_search == 64);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_filtered: allow exact set with ef_search=1")
+    {
+        std::string path = tmp_path("logosdb_test_allow8");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim, .ef_search = 1600});
+        std::vector<uint64_t> allow_ids;
+        std::vector<std::vector<float>> vecs;
+        for (int i = 0; i < 10; ++i)
+        {
+            vecs.push_back(unit_vec(dim, 7100 + i));
+            allow_ids.push_back(db.put(vecs.back(), "v"));
+        }
+        auto q = vecs[3];
+        uint64_t allow8[8];
+        for (int i = 0; i < 8; ++i)
+            allow8[i] = allow_ids[static_cast<size_t>(i)];
+        logosdb_id_filter_t f = make_filter();
+        f.allow = allow8;
+        f.n_allow = 8;
+        f.ef_search = 1;
+        auto hits = db.search_filtered(q, 1, f);
+        REQUIRE(hits.size() == 1);
+        CHECK(hits[0].id == allow_ids[3]);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_filtered: min_score cut")
+    {
+        std::string path = tmp_path("logosdb_test_minscore");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim});
+        auto v0 = unit_vec(dim, 7200);
+        auto v1 = unit_vec(dim, 7201);
+        db.put(v0);
+        db.put(v1);
+        auto hits = db.search(v0, 2);
+        REQUIRE(hits.size() == 2);
+        logosdb_id_filter_t f = make_filter();
+        f.min_score = hits[0].score + 0.01f;
+        auto none = db.search_filtered(v0, 5, f);
+        CHECK(none.empty());
+        REQUIRE(hits[0].score > hits[1].score);
+        f.min_score = hits[1].score + 1e-5f;
+        auto one = db.search_filtered(v0, 5, f);
+        REQUIRE(one.size() == 1);
+        CHECK(one[0].id == hits[0].id);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("get_many matches get and rejects tombstone")
+    {
+        std::string path = tmp_path("logosdb_test_getmany");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .dtype = LOGOSDB_DTYPE_FLOAT16});
+        auto a = unit_vec(dim, 7300);
+        auto b = unit_vec(dim, 7301);
+        auto c = unit_vec(dim, 7302);
+        uint64_t ia = db.put(a);
+        uint64_t ib = db.put(b);
+        uint64_t ic = db.put(c);
+        std::vector<uint64_t> ids{ia, ib, ic};
+        auto flat = db.get_many(ids);
+        REQUIRE(flat.size() == static_cast<size_t>(dim) * ids.size());
+        for (size_t i = 0; i < ids.size(); ++i)
+        {
+            auto row = db.get(ids[i]);
+            for (int d = 0; d < dim; ++d)
+            {
+                CHECK(std::abs(flat[i * static_cast<size_t>(dim) + static_cast<size_t>(d)] -
+                               row.embedding[static_cast<size_t>(d)]) < 1e-3f);
+            }
+        }
+        db.del(ib);
+        char* err = nullptr;
+        std::vector<float> out(dim * ids.size());
+        CHECK(logosdb_get_many(db.handle(), ids.data(), ids.size(), out.data(), out.size(), &err) ==
+              -1);
+        if (err)
+            free(err);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_batch matches N search_filtered calls")
+    {
+        std::string path = tmp_path("logosdb_test_batch_multi_filter");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim});
+        std::vector<std::vector<float>> vecs;
+        for (int i = 0; i < 12; ++i)
+        {
+            vecs.push_back(unit_vec(dim, 7350 + i));
+            db.put(vecs.back());
+        }
+        const uint64_t deleted_id = 3;
+        db.del(deleted_id);
+        std::vector<float> flat;
+        for (int qi = 0; qi < 4; ++qi)
+            flat.insert(flat.end(),
+                        vecs[static_cast<size_t>(qi)].begin(),
+                        vecs[static_cast<size_t>(qi)].end());
+
+        auto run_case = [&](const char* name,
+                            const std::vector<uint64_t>& allow,
+                            const std::vector<uint64_t>& deny)
+        {
+            INFO(name);
+            logosdb_id_filter_t f = make_filter();
+            f.allow = allow.empty() ? nullptr : const_cast<uint64_t*>(allow.data());
+            f.n_allow = allow.size();
+            f.deny = deny.empty() ? nullptr : const_cast<uint64_t*>(deny.data());
+            f.n_deny = deny.size();
+            auto batch = db.search_batch(flat, 4, 3, f);
+            for (int qi = 0; qi < 4; ++qi)
+            {
+                auto one = db.search_filtered(vecs[static_cast<size_t>(qi)], 3, f);
+                for (int k = 0; k < 3; ++k)
+                {
+                    uint64_t bid = batch.ids[static_cast<size_t>(qi) * 3 + static_cast<size_t>(k)];
+                    float bs = batch.scores[static_cast<size_t>(qi) * 3 + static_cast<size_t>(k)];
+                    if (k < (int)one.size())
+                    {
+                        CHECK(bid == one[static_cast<size_t>(k)].id);
+                        CHECK(bs == doctest::Approx(one[static_cast<size_t>(k)].score));
+                    }
+                    else
+                    {
+                        CHECK(bid == UINT64_MAX);
+                        CHECK(std::isnan(bs));
+                    }
+                }
+            }
+        };
+
+        run_case("allow-only", {0, 1, 2, 4, 5}, {});
+        run_case("deny-only", {}, {0, 1});
+        run_case("allow+deny", {0, 1, 2, 4, 5}, {1});
+        run_case("allow with tombstone", {deleted_id, 0, 1, 2}, {});
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_batch matches search_filtered and pads")
+    {
+        std::string path = tmp_path("logosdb_test_batch");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim});
+        std::vector<std::vector<float>> vecs;
+        for (int i = 0; i < 6; ++i)
+        {
+            vecs.push_back(unit_vec(dim, 7400 + i));
+            db.put(vecs.back());
+        }
+        std::vector<float> flat;
+        for (int i = 0; i < 3; ++i)
+            flat.insert(flat.end(),
+                        vecs[static_cast<size_t>(i)].begin(),
+                        vecs[static_cast<size_t>(i)].end());
+        logosdb_id_filter_t f = make_filter();
+        f.min_score = 2.0f;
+        auto batch = db.search_batch(flat, 3, 4, f);
+        for (int qi = 0; qi < 3; ++qi)
+        {
+            auto one = db.search_filtered(vecs[static_cast<size_t>(qi)], 4, f);
+            for (int k = 0; k < 4; ++k)
+            {
+                uint64_t bid = batch.ids[static_cast<size_t>(qi) * 4 + static_cast<size_t>(k)];
+                float bs = batch.scores[static_cast<size_t>(qi) * 4 + static_cast<size_t>(k)];
+                if (k < (int)one.size())
+                {
+                    CHECK(bid == one[static_cast<size_t>(k)].id);
+                    CHECK(bs == doctest::Approx(one[static_cast<size_t>(k)].score));
+                }
+                else
+                {
+                    CHECK(bid == UINT64_MAX);
+                    CHECK(std::isnan(bs));
+                }
+            }
+        }
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_filtered validation errors")
+    {
+        std::string path = tmp_path("logosdb_test_filter_err");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim});
+        auto v = unit_vec(dim, 7500);
+        db.put(v);
+        char* err = nullptr;
+        logosdb_id_filter_t f = make_filter();
+        f.n_allow = 1;
+        CHECK(logosdb_search_filtered(db.handle(), v.data(), dim, 1, &f, &err) == nullptr);
+        if (err)
+            free(err);
+        err = nullptr;
+        uint64_t bad = 99;
+        f.allow = &bad;
+        f.n_allow = 1;
+        CHECK(logosdb_search_filtered(db.handle(), v.data(), dim, 1, &f, &err) == nullptr);
+        if (err)
+            free(err);
+        err = nullptr;
+        std::vector<float> nanq = v;
+        nanq[0] = std::numeric_limits<float>::quiet_NaN();
+        CHECK(logosdb_search_filtered(db.handle(), nanq.data(), dim, 1, nullptr, &err) == nullptr);
+        if (err)
+            free(err);
+        err = nullptr;
+        CHECK(logosdb_search_filtered(db.handle(), v.data(), dim, 4097, nullptr, &err) == nullptr);
+        if (err)
+            free(err);
+        err = nullptr;
+        logosdb_search_result_t* uncap = logosdb_search(db.handle(), v.data(), dim, 4097, &err);
+        CHECK(uncap != nullptr);
+        logosdb_result_free(uncap);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("search_filtered ts and null filter")
+    {
+        std::string path = tmp_path("logosdb_test_filter_ts");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim});
+        auto q = unit_vec(dim, 7600);
+        auto a = unit_vec(dim, 7601);
+        auto b = unit_vec(dim, 7602);
+        db.put(a, "a", "2025-04-01T10:00:00Z");
+        db.put(b, "b", "");
+        logosdb_id_filter_t f = make_filter();
+        f.skip_empty_ts = 1;
+        auto hits = db.search_filtered(q, 5, f);
+        for (auto& h : hits)
+            CHECK(!h.timestamp.empty());
+        f = make_filter();
+        f.ts_from = "2025-04-01T00:00:00Z";
+        f.ts_to = "2025-04-01T12:00:00Z";
+        hits = db.search_filtered(q, 5, f);
+        bool saw_a = false;
+        for (auto& h : hits)
+        {
+            if (h.id == 0)
+                saw_a = true;
+        }
+        CHECK(saw_a);
+        auto plain = db.search(q, 5);
+        auto filt = db.search_filtered(q, 5, make_filter());
+        REQUIRE(plain.size() == filt.size());
+        for (size_t i = 0; i < plain.size(); ++i)
+        {
+            CHECK(plain[i].id == filt[i].id);
+            CHECK(plain[i].score == doctest::Approx(filt[i].score));
+        }
+        std::filesystem::remove_all(path);
+    }
+}
+
+TEST_SUITE("stats_capacity")
+{
+    TEST_CASE("stats: grow_events and index_capacity")
+    {
+        std::string path = tmp_path("logosdb_stats_grow");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .max_elements = 16});
+        for (int i = 0; i < 65; ++i)
+            db.put(unit_vec(dim, 9600 + i));
+        auto s = db.get_stats();
+        CHECK(s.grow_events == 3);
+        CHECK(s.index_capacity == logosdb_index_capacity(db.handle()));
+        CHECK(s.index_capacity == 128);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("stats: tombstone_ratio and compact_hint")
+    {
+        std::string path = tmp_path("logosdb_stats_tomb");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .max_elements = 256});
+        for (int i = 0; i < 100; ++i)
+            db.put(unit_vec(dim, 9700 + i));
+        for (int i = 0; i < 40; ++i)
+            db.del(static_cast<uint64_t>(i));
+        auto s = db.get_stats();
+        CHECK(s.tombstones == 40);
+        CHECK(s.rows_total == 100);
+        CHECK(std::abs(s.tombstone_ratio - 0.4) < 0.01);
+        CHECK(s.compact_hint == 1);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("logosdb_stats_ex: LOGOSDB_STATS_V0_BYTES omits new fields")
+    {
+        std::string path = tmp_path("logosdb_stats_ex");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4, .max_elements = 16});
+        db.put(unit_vec(4, 9800));
+        logosdb_stats_t full{};
+        REQUIRE(logosdb_stats_ex(db.handle(), &full, LOGOSDB_STATS_V1_BYTES) == 0);
+        CHECK(full.grow_events == 0);
+        CHECK(full.index_capacity == 0);
+        CHECK(full.ef_search == 0);
+        logosdb_stats_t all{};
+        REQUIRE(logosdb_stats_ex(db.handle(), &all, sizeof(all)) == 0);
+        CHECK(all.index_capacity == 16);
+
+        alignas(logosdb_stats_t) unsigned char legacy[LOGOSDB_STATS_V1_BYTES + 16];
+        std::memset(legacy, 0xFF, sizeof(legacy));
+        REQUIRE(logosdb_stats_ex(db.handle(),
+                                 reinterpret_cast<logosdb_stats_t*>(legacy),
+                                 LOGOSDB_STATS_V1_BYTES) == 0);
+        uint64_t rows_total = 0;
+        uint64_t sync_calls = UINT64_MAX;
+        std::memcpy(
+            &rows_total, legacy + offsetof(logosdb_stats_t, rows_total), sizeof(rows_total));
+        std::memcpy(
+            &sync_calls, legacy + offsetof(logosdb_stats_t, sync_calls), sizeof(sync_calls));
+        CHECK(rows_total == 1);
+        CHECK(sync_calls == 0);
+        CHECK(static_cast<unsigned char>(legacy[LOGOSDB_STATS_V1_BYTES]) == 0xFF);
+        std::filesystem::remove_all(path);
+    }
+}
+
+TEST_SUITE("capacity")
+{
+    TEST_CASE("capacity: auto-grow, persist, cap, batch, update, open rules, ts_range")
+    {
+        const int dim = 8;
+
+        std::string path = tmp_path("logosdb_capacity_grow");
+        std::filesystem::remove_all(path);
+        logosdb::Options o{};
+        o.dim = dim;
+        o.max_elements = 16;
+        logosdb::DB db(path, o);
+        for (int i = 0; i < 20; ++i)
+            db.put(unit_vec(dim, 9100 + i), "r" + std::to_string(i));
+        CHECK(logosdb_index_capacity(db.handle()) == 32);
+        for (int i = 0; i < 20; ++i)
+        {
+            auto hits = db.search(unit_vec(dim, 9100 + i), 1);
+            REQUIRE(hits.size() == 1);
+            CHECK(hits[0].id == static_cast<uint64_t>(i));
+        }
+        db.sync();
+        logosdb::DB db2(path, o);
+        for (int i = 0; i < 13; ++i)
+            db2.put(unit_vec(dim, 9200 + i));
+        CHECK(logosdb_index_capacity(db2.handle()) == 64);
+        std::filesystem::remove_all(path);
+
+        path = tmp_path("logosdb_capacity_cap");
+        std::filesystem::remove_all(path);
+        o = logosdb::Options{};
+        o.dim = dim;
+        o.max_elements = 16;
+        o.max_capacity = 20;
+        logosdb::DB dbc(path, o);
+        for (int i = 0; i < 20; ++i)
+            dbc.put(unit_vec(dim, 9300 + i));
+        char* err = nullptr;
+        uint64_t bad =
+            logosdb_put(dbc.handle(), unit_vec(dim, 9399).data(), dim, nullptr, nullptr, &err);
+        CHECK(bad == UINT64_MAX);
+        CHECK(err != nullptr);
+        std::string emsg = err;
+        free(err);
+        CHECK(emsg.find("hnsw capacity cap exceeded") != std::string::npos);
+        CHECK(dbc.count() == 20);
+        std::filesystem::remove_all(path);
+
+        path = tmp_path("logosdb_capacity_batch");
+        std::filesystem::remove_all(path);
+        o = logosdb::Options{};
+        o.dim = dim;
+        o.max_elements = 16;
+        o.max_capacity = 0;
+        logosdb::DB dbb(path, o);
+        std::vector<float> flat;
+        for (int i = 0; i < 40; ++i)
+        {
+            auto v = unit_vec(dim, 9400 + i);
+            flat.insert(flat.end(), v.begin(), v.end());
+        }
+        auto ids = dbb.put_batch(flat, 40);
+        CHECK(ids.size() == 40);
+        CHECK(logosdb_index_capacity(dbb.handle()) == 64);
+        for (int i = 0; i < 40; ++i)
+        {
+            auto hits = dbb.search(unit_vec(dim, 9400 + i), 1);
+            REQUIRE(!hits.empty());
+        }
+        std::filesystem::remove_all(path);
+
+        path = tmp_path("logosdb_capacity_update");
+        std::filesystem::remove_all(path);
+        o.max_elements = 16;
+        o.max_capacity = 16;
+        logosdb::DB dbu(path, o);
+        for (int i = 0; i < 16; ++i)
+            dbu.put(unit_vec(dim, 9500 + i));
+        CHECK_THROWS_AS(dbu.update(0, unit_vec(dim, 9599), "new"), std::runtime_error);
+        auto row = dbu.get(0);
+        CHECK(row.text == "");
+        std::filesystem::remove_all(path);
+
+        path = tmp_path("logosdb_capacity_open_bad");
+        std::filesystem::remove_all(path);
+        o.max_elements = 32;
+        o.max_capacity = 16;
+        CHECK_THROWS_AS(logosdb::DB(path, o), std::runtime_error);
+
+        path = tmp_path("logosdb_capacity_reopen_cap");
+        std::filesystem::remove_all(path);
+        o.max_elements = 16;
+        o.max_capacity = 0;
+        {
+            logosdb::DB dbf(path, o);
+            for (int i = 0; i < 20; ++i)
+                dbf.put(unit_vec(dim, 9600 + i));
+        }
+        o.max_capacity = 8;
+        CHECK_THROWS_AS(logosdb::DB(path, o), std::runtime_error);
+        std::filesystem::remove_all(path);
+
+        path = tmp_path("logosdb_capacity_ts");
+        std::filesystem::remove_all(path);
+        o.max_capacity = 0;
+        logosdb::DB dbt(path, o);
+        auto q = unit_vec(dim, 9700);
+        auto a = unit_vec(dim, 9701);
+        dbt.put(a, "empty-ts", "");
+        char* err2 = nullptr;
+        logosdb_search_result_t* plain =
+            logosdb_search_ts_range(dbt.handle(), q.data(), dim, 5, nullptr, nullptr, 50, &err2);
+        REQUIRE(plain != nullptr);
+        bool saw_empty = false;
+        for (int i = 0; i < logosdb_result_count(plain); ++i)
+        {
+            const char* ts = logosdb_result_timestamp(plain, i);
+            if (!ts || ts[0] == '\0')
+                saw_empty = true;
+        }
+        logosdb_result_free(plain);
+        CHECK(saw_empty);
+        err2 = nullptr;
+        logosdb_search_result_t* skipped = logosdb_search_ts_range_ex(
+            dbt.handle(), q.data(), dim, 5, nullptr, nullptr, 50, 1, &err2);
+        REQUIRE(skipped != nullptr);
+        for (int i = 0; i < logosdb_result_count(skipped); ++i)
+        {
+            const char* ts = logosdb_result_timestamp(skipped, i);
+            CHECK(ts != nullptr);
+            CHECK(ts[0] != '\0');
+        }
+        logosdb_result_free(skipped);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("capacity: concurrent insert and search")
+    {
+        std::string path = tmp_path("logosdb_capacity_threads");
+        std::filesystem::remove_all(path);
+        const int dim = 8;
+        logosdb::DB db(path, {.dim = dim, .max_elements = 16});
+        std::atomic<bool> stop{false};
+        std::atomic<int> nsearch{0};
+        std::thread writer(
+            [&]()
+            {
+                for (int i = 0; i < 48; ++i)
+                    db.put(unit_vec(dim, 9800 + i));
+            });
+        std::thread reader(
+            [&]()
+            {
+                auto q = unit_vec(dim, 9800);
+                while (!stop.load(std::memory_order_relaxed))
+                {
+                    (void)db.search(q, 3);
+                    nsearch.fetch_add(1, std::memory_order_relaxed);
+                }
+            });
+        writer.join();
+        stop.store(true, std::memory_order_relaxed);
+        reader.join();
+        CHECK(nsearch.load() > 0);
+        CHECK(db.count() == 48);
+        std::filesystem::remove_all(path);
+    }
+}

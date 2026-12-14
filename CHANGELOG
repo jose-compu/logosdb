@@ -1,6 +1,109 @@
 logosdb change log
 ==================
 
+1.10.0  (2026-12-14) — core / PyPI / npm `logosdb`
+--------------------------------------------------
+
+  * **#197 — Runtime `ef_search`.** `logosdb_set_ef_search`, per-query `ef_search` on filters (Python/Node/MCP), cap 4096. Default query beam **1600** after 100k×128 recall sweep (reopen picks up the new default; not stored in the index).
+  * **#198 — Stats capacity.** `stats()` / CLI / MCP `logosdb_info` add `index_capacity`, `grow_events`, `tombstone_ratio`, `compact_hint`, and `logosdb_stats_ex` with `LOGOSDB_STATS_V1_BYTES`.
+  * No on-disk format change.
+  * Ships with `logosdb-mcp-server` **1.4.10** (`logosdb` ^1.10.0). Codex plugin **0.3.3**.
+
+1.4.10  (2026-12-14) — `logosdb-mcp-server` only
+------------------------------------------------
+
+  * Optional `ef_search` on `logosdb_search` / `logosdb_search_batch`. `logosdb_info` returns full `stats`.
+  * Codex plugin 0.3.3 pins 1.4.10.
+  * Depend on `logosdb` **^1.10.0**.
+
+1.9.0  (2026-12-13) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **#194 — Filtered search bitmap.** `search_batch` builds the allow bitmap once per batch. An explicit allow list sets only those ids. The exact-scan path does not build a bitmap. Ids, order, and scores are unchanged. Benchmark: `benchmarks/core/results/filter_bitmap.json`.
+  * **#195 — Sanitizers.** CI job builds with `LOGOSDB_SANITIZE=address,undefined` (Clang, RelWithDebInfo) and runs ctest plus `test_search_primitives.py` and `test_capacity.py`.
+  * **#196 — Crash reopen.** `tests/python/test_crash_recovery.py` kills a child during put, put_batch, index growth, delete/update, and compact, then checks the reopened directory.
+  * **Python `compact`.** `from logosdb import compact` re-exports `logosdb._core.compact`.
+  * **Affected CI.** Pull requests run matching jobs via `scripts/ci_select.sh`; `ci-ok` is the aggregate check; a daily run covers `main` when it moves. Local pre-push hooks use the same classifier.
+  * npm publish retries a provenance transparency-log failure and still skips a version that is already on npm.
+  * No on-disk format change.
+  * Ships with `logosdb-mcp-server` **1.4.9** (`logosdb` ^1.9.0). `n8n-nodes-logosdb` stays **1.0.3**. Codex plugin **0.3.2**.
+
+1.4.9  (2026-12-13) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * First npm publication of the Codex workspace index root. `LOGOSDB_TRUST_CLIENT_WORKSPACES=1` accepts the workspace Codex sends on each tool call. 1.4.8 was tagged in 1.8.1 and did not reach npm.
+  * Codex plugin 0.3.2 pins 1.4.9.
+  * Depend on `logosdb` **^1.9.0**.
+
+1.8.1  (2026-12-08) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **#192 — SECURITY.md.** Supported versions are 1.8.x; add [Threat model for embedders](SECURITY.md#threat-model-for-embedders) for path confinement, multi-writer risk, filtered-search caps, and `max_capacity` persistence.
+  * **#193 — Guide.** [`docs/search-and-capacity.md`](docs/search-and-capacity.md) documents filter and batch limits, `SearchHit.score`, missing batch slots, and capacity with runnable Python and Node examples.
+  * No C API or on-disk format change (version macros only on the core, Python, and Node).
+  * Ships with `logosdb-mcp-server` **1.4.8** (`logosdb` ^1.8.0). `n8n-nodes-logosdb` stays **1.0.3**.
+
+1.4.8  (2026-12-08) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Codex plugin fix. Codex starts plugin MCP servers with the plugin folder as cwd, so `logosdb_index_file` rejected every project path. With `LOGOSDB_TRUST_CLIENT_WORKSPACES=1`, the server accepts the workspace Codex sends on each tool call (`_meta["x-codex-turn-metadata"].workspaces`) as an index root, and resolves relative paths against that directory only when exactly one workspace root is accepted. Off by default for other clients.
+  * Codex plugin `plugins/codex-semantic-memory` 0.3.1: marketplace `policy.authentication` is `ON_INSTALL` (Codex 0.172 rejected `NONE` and refused the whole marketplace), `.mcp.json` lists `env_vars` so `CODEX_HOME`, `LOGOS_MEMORY_MODE`, `LOGOSDB_PATH`, and `LOGOSDB_INDEX_ROOT` reach the server, the global store follows `CODEX_HOME`, and the wrapper pins 1.4.8.
+  * Depend on `logosdb` **^1.8.0**.
+
+1.8.0  (2026-11-27) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **#186 — Auto-growing HNSW capacity.** `max_elements` is the initial
+    capacity (default 1,000,000). Inserts that would pass it call hnswlib
+    `resizeIndex`, doubling, while the database mutex is held. Optional
+    `max_capacity` (0 = no cap) rejects the insert before any WAL or
+    tombstone write. Grown capacity is the value already stored in
+    `hnsw.idx`. `max_capacity` is not stored. Python and Node expose the
+    same options and `index_capacity` / `indexCapacity`.
+  * **#165 — Python GIL.** `search`, `search_batch`, and `get_many` copy
+    their inputs, release the GIL for the C call, and return owned NumPy
+    arrays.
+  * **#140, #137 — Node buffers and async.** `Float32Array` or `number[]`
+    in. Embeddings come back as a copied `Float32Array`. `searchAsync`,
+    `putBatchAsync`, and `searchBatchAsync` return Promises. Sync methods
+    stay.
+  * **#141 — `skip_empty_ts` on timestamp range search.** New
+    `logosdb_search_ts_range_ex`. Default remains off, matching
+    `logosdb_search_ts_range`.
+  * Ships with `logosdb-mcp-server` **1.4.7** (`logosdb` ^1.8.0). `n8n-nodes-logosdb` stays **1.0.3**.
+
+1.4.7  (2026-11-27) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Expose LogosDB 1.7.0 search on the MCP tools: `allow` / `deny` (max 4096 ids) and `min_score` on `logosdb_search`, plus `logosdb_search_batch` and `logosdb_get_many`.
+  * Code indexing splits on function and class boundaries. A unit longer than about 50 lines uses the existing line window. Markdown stays heading-aware. Long paragraphs break on a sentence when one is available. Stored rows are labeled with file path, line range, and symbol or heading.
+  * Codex plugin `plugins/codex-semantic-memory` 0.3.0 calls `chunking: "auto"` and pins this server.
+  * Depend on `logosdb` **^1.8.0** with the 1.8.0 core release.
+
+1.7.0  (2026-11-26) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **#134, #136, #144 — Search filters, batch, get_many.** `logosdb_search_filtered` with allow/deny id sets, optional exact scan (≤4096 ids), `min_score`, and timestamp filters; `logosdb_search_batch`; `logosdb_get_many`. Python and Node bindings mirror the C API. Uncapped `logosdb_search` unchanged.
+  * SciFact routing index on disk is **276,934,164** bytes (277 MB) after `close()` writes `hnsw.idx`; the earlier ~180 MB figure was measured before that flush.
+  * Ships with `logosdb-mcp-server` **1.4.6** (depends on `logosdb` ^1.7.0).
+
+1.4.6  (2026-11-26) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Depend on `logosdb` **^1.7.0**.
+
+1.6.0  (2026-11-25) — core / PyPI / npm `logosdb`
+-------------------------------------------------
+
+  * **BreadBowl-Embed slots.** Index BreadBowl-Embed v1.3 as 16 routing rows per passage (256-d, inner product) and rerank candidates with the model's score() over stored value vectors. A CPU SciFact run is in the README.
+    Examples, docs, and a benchmark script. No C API or on-disk change. logosdb-mcp-server 1.4.5 only moves its logosdb range to ^1.6.0.
+  * Ships with `logosdb-mcp-server` **1.4.5** (depends on `logosdb` ^1.6.0).
+
+1.4.5  (2026-11-25) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Depend on `logosdb` **^1.6.0** (npm publish workflow in `.github/workflows/publish.yml`).
+
 1.5.1  (2026-11-25) — core / PyPI / npm `logosdb`
 -------------------------------------------------
 

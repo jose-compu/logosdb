@@ -2,6 +2,8 @@
 
 #include <hnswlib/hnswlib/hnswlib.h>
 
+#include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 
@@ -118,6 +120,21 @@ bool HnswIndex::open(const std::string& path, const HnswParams& params, std::str
             impl_->alg = new hnswlib::HierarchicalNSW<float>(
                 impl_->space, path, false, params.max_elements, true);
             impl_->alg->setEf(params.ef_search);
+            const size_t cur = impl_->alg->cur_element_count;
+            const size_t cap = impl_->alg->max_elements_;
+            if (params.max_capacity > 0)
+            {
+                if (cur > params.max_capacity)
+                {
+                    err = "hnsw capacity cap exceeded";
+                    close();
+                    return false;
+                }
+                if (cap > params.max_capacity && params.max_capacity >= cur)
+                {
+                    impl_->alg->resizeIndex(params.max_capacity);
+                }
+            }
             return true;
         }
         catch (const std::exception& e)
@@ -128,6 +145,13 @@ bool HnswIndex::open(const std::string& path, const HnswParams& params, std::str
         }
     }
     in.close();
+
+    if (params.max_capacity > 0 && params.max_elements > params.max_capacity)
+    {
+        err = "max_elements exceeds max_capacity";
+        close();
+        return false;
+    }
 
     // Create new index
     try
@@ -171,6 +195,74 @@ static void l2_normalize(float* vec, int dim)
     }
 }
 
+void HnswIndex::set_ef(int ef)
+{
+    if (impl_ && impl_->alg)
+        impl_->alg->setEf(ef);
+}
+
+bool HnswIndex::reserve(size_t additional, std::string& err)
+{
+    if (!impl_ || !impl_->alg)
+    {
+        err = "index not open";
+        return false;
+    }
+    if (additional == 0)
+        return true;
+    const size_t need = count() + additional;
+    const size_t max_cap = impl_->params.max_capacity;
+    if (max_cap > 0 && need > max_cap)
+    {
+        err = "hnsw capacity cap exceeded";
+        return false;
+    }
+    size_t cap = max_elements();
+    while (need > cap)
+    {
+        if (cap > SIZE_MAX / 2)
+        {
+            err = "hnsw capacity overflow";
+            return false;
+        }
+        size_t next = cap * 2;
+        if (max_cap > 0 && next > max_cap)
+            next = max_cap;
+        if (max_cap > 0 && next < need)
+        {
+            err = "hnsw capacity cap exceeded";
+            return false;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        try
+        {
+            impl_->alg->resizeIndex(next);
+        }
+        catch (const std::exception& e)
+        {
+            err = std::string("hnsw resize: ") + e.what();
+            return false;
+        }
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - t0)
+                            .count();
+        last_grow_ms_.store(static_cast<uint64_t>(ms), std::memory_order_relaxed);
+        grow_events_.fetch_add(1, std::memory_order_relaxed);
+        cap = next;
+    }
+    return true;
+}
+
+uint64_t HnswIndex::grow_events() const
+{
+    return grow_events_.load(std::memory_order_relaxed);
+}
+
+uint64_t HnswIndex::last_grow_ms() const
+{
+    return last_grow_ms_.load(std::memory_order_relaxed);
+}
+
 bool HnswIndex::add(uint64_t label, const float* vec, std::string& err)
 {
     if (!impl_ || !impl_->alg)
@@ -178,6 +270,8 @@ bool HnswIndex::add(uint64_t label, const float* vec, std::string& err)
         err = "index not open";
         return false;
     }
+    if (!reserve(1, err))
+        return false;
     try
     {
         if (impl_->distance_metric == DIST_COSINE)
@@ -242,8 +336,46 @@ bool HnswIndex::has_label(uint64_t label) const
     return lookup.find((hnswlib::labeltype)label) != lookup.end();
 }
 
-std::vector<std::pair<uint64_t, float>>
-HnswIndex::search(const float* query, int top_k, std::string& err) const
+size_t HnswIndex::max_elements() const
+{
+    if (!impl_ || !impl_->alg)
+        return 0;
+    return impl_->alg->max_elements_;
+}
+
+bool HnswIndex::get_vector_by_label(uint64_t label, float* out, int dim, std::string& err) const
+{
+    if (!impl_ || !impl_->alg)
+    {
+        err = "index not open";
+        return false;
+    }
+    if (dim != impl_->params.dim)
+    {
+        err = "dimension mismatch";
+        return false;
+    }
+    try
+    {
+        std::vector<float> data =
+            impl_->alg->getDataByLabel<float>(static_cast<hnswlib::labeltype>(label));
+        if ((int)data.size() < dim)
+        {
+            err = "vector data missing for label";
+            return false;
+        }
+        std::memcpy(out, data.data(), static_cast<size_t>(dim) * sizeof(float));
+    }
+    catch (const std::exception& e)
+    {
+        err = std::string("getDataByLabel: ") + e.what();
+        return false;
+    }
+    return true;
+}
+
+std::vector<std::pair<uint64_t, float>> HnswIndex::search(
+    const float* query, int top_k, std::string& err, IdPredicate pred, void* pred_ctx) const
 {
     std::vector<std::pair<uint64_t, float>> results;
     if (!impl_ || !impl_->alg)
@@ -268,9 +400,31 @@ HnswIndex::search(const float* query, int top_k, std::string& err) const
         search_vec = normalized_query.data();
     }
 
+    hnswlib::BaseFilterFunctor* filter = nullptr;
+    class PredFilterFunctor : public hnswlib::BaseFilterFunctor
+    {
+      public:
+        PredFilterFunctor(HnswIndex::IdPredicate p, void* c)
+            : p_(p),
+              c_(c)
+        {
+        }
+        bool operator()(hnswlib::labeltype id) override
+        {
+            return p_(static_cast<uint64_t>(id), c_);
+        }
+
+      private:
+        HnswIndex::IdPredicate p_;
+        void* c_;
+    };
+    PredFilterFunctor pred_filter(pred, pred_ctx);
+
     try
     {
-        auto pq = impl_->alg->searchKnn(search_vec, k);
+        if (pred)
+            filter = &pred_filter;
+        auto pq = impl_->alg->searchKnn(search_vec, k, filter);
         results.reserve(pq.size());
         while (!pq.empty())
         {
