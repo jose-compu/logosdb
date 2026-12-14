@@ -18,7 +18,7 @@
 
 set -euo pipefail
 
-PIN="1.4.9"
+PIN="1.4.10"
 
 export LOGOSDB_TRUST_CLIENT_WORKSPACES="${LOGOSDB_TRUST_CLIENT_WORKSPACES:-1}"
 

@@ -2,7 +2,7 @@
 
 <img width="1248" height="832" alt="image" src="https://github.com/user-attachments/assets/490d2c94-bebf-4841-a12f-cd230600c65a" />
 
-[![LogosDB v1.9.0 release banner](assets/banners/linkedin-v1.9.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.9.0)
+[![LogosDB v1.10.0 release banner](assets/banners/linkedin-v1.10.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0)
 
 [![CI](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
 [![Python](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
@@ -17,13 +17,13 @@ Authors: Jose ([@jose-compu](https://github.com/jose-compu))
 
 **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for build instructions, style guide, and PR workflow.
 
-## Packages (release 1.9.0)
+## Packages (release 1.10.0)
 
 | Package | Version | Install |
 |---------|---------|---------|
-| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.9.0 | `pip install logosdb==1.9.0` |
-| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.9.0 | `npm install logosdb@1.9.0` |
-| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.9 | `npm install logosdb-mcp-server@1.4.9` |
+| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.10.0 | `pip install logosdb==1.10.0` |
+| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.10.0 | `npm install logosdb@1.10.0` |
+| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.10 | `npm install logosdb-mcp-server@1.4.10` |
 | [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.0.3 | `npm install n8n-nodes-logosdb@1.0.3` |
 
 Omit the `==` / `@version` pin to get the latest matching release on each registry.
@@ -39,6 +39,8 @@ Omit the `==` / `@version` pin to get the latest matching release on each regist
   * Bulk vector access for direct tensor construction (e.g. loading into GPU memory).
   * Thread-safe API on a single open handle: an internal mutex serializes operations that touch the index and metadata (including search).
   * Crash recovery: HNSW index is automatically backfilled from the append-only vector store on open.
+  * **Runtime `ef_search`** (1.10.0): tune HNSW recall per query or at runtime without reopening; default beam **1600** ([#197](https://github.com/jose-compu/logosdb/issues/197)).
+  * **Stats capacity** (1.10.0): `stats()` reports `index_capacity`, `grow_events`, `tombstone_ratio`, and `compact_hint` ([#198](https://github.com/jose-compu/logosdb/issues/198)).
   * **Filtered batch search** (1.9.0): `search_batch` builds the allow bitmap once per batch instead of once per query ([#194](https://github.com/jose-compu/logosdb/issues/194)).
   * **Codex workspace index root** (1.8.1): with `LOGOSDB_TRUST_CLIENT_WORKSPACES=1`, the MCP server can index the Codex project folder; npm ships this in **1.9.0** / **1.4.9**; see [docs/search-and-capacity.md](docs/search-and-capacity.md), [#191](https://github.com/jose-compu/logosdb/issues/191), [#192](https://github.com/jose-compu/logosdb/issues/192), [#193](https://github.com/jose-compu/logosdb/issues/193).
   * **Auto-growing HNSW capacity** (1.8.0): `max_elements` is the starting slot count; the index doubles on demand; optional `max_capacity`; Python GIL release on search; Node `Float32Array` and async search. See [#186](https://github.com/jose-compu/logosdb/issues/186), [#165](https://github.com/jose-compu/logosdb/issues/165), [#140](https://github.com/jose-compu/logosdb/issues/140), [#137](https://github.com/jose-compu/logosdb/issues/137), [#141](https://github.com/jose-compu/logosdb/issues/141).
@@ -137,6 +139,10 @@ Past releases are summarized in the [CHANGELOG](CHANGELOG) and the [closed miles
 ### **SHIPPED** [1.0.1](https://github.com/jose-compu/logosdb/issues/116) — patch — release hygiene
 
   * [#116](https://github.com/jose-compu/logosdb/issues/116) — Sync `CHANGELOG`, version macros, package metadata, and post-1.0 docs.
+
+### **SHIPPED** [1.10.0](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0) — minor — Operability: ef_search and stats
+
+  * [#197](https://github.com/jose-compu/logosdb/issues/197) runtime/per-query `ef_search`, default **1600**; [#198](https://github.com/jose-compu/logosdb/issues/198) stats capacity and compaction hint. `logosdb-mcp-server` **1.4.10**, Codex plugin **0.3.3**.
 
 ### **SHIPPED** [1.9.0](https://github.com/jose-compu/logosdb/releases/tag/v1.9.0) — minor — Faster filtered search
 
@@ -367,10 +373,10 @@ auto results = db.search(query, 5);
 
 LogosDB ships Python bindings built with [pybind11](https://pybind11.readthedocs.io/) and [scikit-build-core](https://scikit-build-core.readthedocs.io/).
 
-Install from PyPI (release **1.9.0**; binary wheels for Linux x86_64/aarch64 and macOS x86_64/arm64 on CPython 3.9–3.13):
+Install from PyPI (release **1.10.0**; binary wheels for Linux x86_64/aarch64 and macOS x86_64/arm64 on CPython 3.9–3.13):
 
 ```bash
-pip install logosdb==1.9.0
+pip install logosdb==1.10.0
 ```
 
 Or build from source in a clone:
@@ -612,7 +618,7 @@ logosdb-cli import /tmp/mydb --dim 768 --input rows.ndjson \
 The [`logosdb`](https://www.npmjs.com/package/logosdb) package provides native bindings (N-API). The binding stores vectors you supply; it does not embed text. For a bundled embedding backend in an MCP agent, use [`logosdb-mcp-server`](#mcp-server--claude-code-integration) below.
 
 ```bash
-npm install logosdb@1.9.0
+npm install logosdb@1.10.0
 ```
 
 ```javascript
@@ -764,7 +770,7 @@ Copy the **`CLAUDE.md`** template block from [Agent instructions (`CLAUDE.md` an
 
 **Google Antigravity:** same stdio MCP pattern (`node` + local script, or `npx` + package). Step-by-step: [`mcp/README.md` — Google Antigravity](mcp/README.md#google-antigravity).
 
-**Codex:** the repo marketplace is [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) and the plugin is [`plugins/codex-semantic-memory`](plugins/codex-semantic-memory/README.md). Indexing uses `chunking: "auto"` (function and class boundaries, Markdown headings, paragraph and sentence splits, file path and line range on each row). The plugin launches `logosdb-mcp-server` 1.4.9 (plugin **0.3.2**) with those chunkers, plus id allow/deny filters, `min_score`, `search_batch`, `get_many`, and Codex workspace roots. Install instructions are in the plugin README.
+**Codex:** the repo marketplace is [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) and the plugin is [`plugins/codex-semantic-memory`](plugins/codex-semantic-memory/README.md). Indexing uses `chunking: "auto"` (function and class boundaries, Markdown headings, paragraph and sentence splits, file path and line range on each row). The plugin launches `logosdb-mcp-server` 1.4.10 (plugin **0.3.3**) with those chunkers, plus id allow/deny filters, `min_score`, optional `ef_search`, `search_batch`, `get_many`, and Codex workspace roots. Install instructions are in the plugin README.
 
 ### Claude Code slash commands
 

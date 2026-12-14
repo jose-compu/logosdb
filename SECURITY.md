@@ -6,8 +6,8 @@ We release security fixes for the latest minor of 1.x.
 
 | Version | Supported          |
 |---------| ------------------ |
-| 1.9.x   | :white_check_mark: |
-| < 1.9   | :x:                |
+| 1.10.x  | :white_check_mark: |
+| < 1.10  | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -46,7 +46,7 @@ Security issues include but are not limited to:
 
 1. `logosdb_open`, `export_ndjson`, `import_ndjson`, and `compact` are trusted. They are not confined to a directory. Only the MCP server confines `logosdb_index_file` (`process.cwd()`, `LOGOSDB_INDEX_ROOT`, and `LOGOSDB_TRUST_CLIENT_WORKSPACES`).
 2. There is no inter-process lock. Two writers on one directory can corrupt the WAL and the index. Optional exclusive `flock` is [#168](https://github.com/jose-compu/logosdb/issues/168).
-3. `logosdb_search_filtered` and `logosdb_search_batch` reject `k` above `LOGOSDB_FILTER_MAX_K` (4096). `logosdb_search_batch` rejects `n` above `LOGOSDB_SEARCH_BATCH_MAX_N` (65536). `logosdb_search` and `logosdb_search_ts_range` stay uncapped until [#172](https://github.com/jose-compu/logosdb/issues/172). Caps on `candidate_k` and `ef_search` are [#166](https://github.com/jose-compu/logosdb/issues/166).
+3. `logosdb_search_filtered` and `logosdb_search_batch` reject `k` above `LOGOSDB_FILTER_MAX_K` (4096). `logosdb_search_batch` rejects `n` above `LOGOSDB_SEARCH_BATCH_MAX_N` (65536). `logosdb_search` and `logosdb_search_ts_range` stay uncapped until [#172](https://github.com/jose-compu/logosdb/issues/172). `logosdb_set_ef_search` and per-query `ef_search` on filters must be from 1 to `LOGOSDB_EF_SEARCH_MAX` (4096); out-of-range values return an error.
 4. `max_capacity` is not stored. A process that reopens without passing it gets no cap. `logosdb_index_capacity` reports the grown slot count.
 
 ## Best Practices for Users
