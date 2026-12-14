@@ -39,7 +39,10 @@ path_native() {
     if [[ "$p" == tests/* ]] && is_cxx "$p"; then
         return 0
     fi
-    if [[ "$p" == tools/* && "$p" != tools/fuzz_jsonl_metadata.cpp ]]; then
+    if [[ "$p" == tools/fuzz_*.cpp ]]; then
+        return 1
+    fi
+    if [[ "$p" == tools/* ]]; then
         return 0
     fi
     return 1
@@ -54,7 +57,10 @@ path_python() {
 }
 
 path_fuzz() {
-    [[ "$1" == tools/fuzz_jsonl_metadata.cpp ]]
+    case "$1" in
+        tools/fuzz_*.cpp | tools/fuzz-corpus/*) return 0 ;;
+    esac
+    return 1
 }
 
 path_format() {
