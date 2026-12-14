@@ -140,9 +140,20 @@ Past releases are summarized in the [CHANGELOG](CHANGELOG) and the [closed miles
 
   * [#116](https://github.com/jose-compu/logosdb/issues/116) — Sync `CHANGELOG`, version macros, package metadata, and post-1.0 docs.
 
-### **SHIPPED** [1.10.0](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0) — minor — Operability: ef_search and stats
+### **SHIPPED** [1.10.0](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0) — minor — search quality and tuning
 
-  * [#197](https://github.com/jose-compu/logosdb/issues/197) runtime/per-query `ef_search`, default **1600**; [#198](https://github.com/jose-compu/logosdb/issues/198) stats capacity and compaction hint. `logosdb-mcp-server` **1.4.10**, Codex plugin **0.3.3**.
+  * [#209](https://github.com/jose-compu/logosdb/issues/209) — Default HNSW `ef_search` raised to **1600** after a 100k-vector recall sweep (recall@10 on the 100k fixture went from about 0.24 to 0.95).
+  * [#197](https://github.com/jose-compu/logosdb/issues/197) runtime/per-query `ef_search`; [#198](https://github.com/jose-compu/logosdb/issues/198) stats capacity and compaction hint. `logosdb-mcp-server` **1.4.10**, Codex plugin **0.3.3**.
+
+### **OPEN** 1.11.0 — minor — hardening
+
+  * [#166](https://github.com/jose-compu/logosdb/issues/166) — Cap `k`, `candidate_k`, and `ef_search` on the new search APIs.
+  * [#167](https://github.com/jose-compu/logosdb/issues/167) — Fuzz NDJSON, `meta.jsonl` lines, filter structs, and a truncated storage header.
+  * [#168](https://github.com/jose-compu/logosdb/issues/168) — Optional `max_text` and optional exclusive `flock`, both default off.
+  * [#169](https://github.com/jose-compu/logosdb/issues/169) — Expose HNSW `random_seed`, default 100.
+  * [#111](https://github.com/jose-compu/logosdb/issues/111) — Audit Python integration adapters (passthrough, paths, secrets).
+
+Unscheduled for now: identity and payload ([#170](https://github.com/jose-compu/logosdb/issues/170), [#143](https://github.com/jose-compu/logosdb/issues/143), [#171](https://github.com/jose-compu/logosdb/issues/171)) and the scheduled benchmark-regression CI job ([#199](https://github.com/jose-compu/logosdb/issues/199)) have no target version yet.
 
 ### **SHIPPED** [1.9.0](https://github.com/jose-compu/logosdb/releases/tag/v1.9.0) — minor — Faster filtered search
 
