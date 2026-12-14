@@ -67,6 +67,7 @@ struct logosdb_options_t
     int dtype = 0;    /* LOGOSDB_DTYPE_FLOAT32 default */
     size_t max_text = 0;
     int exclusive = 0;
+    size_t random_seed = 100;
 };
 
 struct logosdb_search_result_t
@@ -185,6 +186,12 @@ void logosdb_options_set_exclusive(logosdb_options_t* o, int exclusive)
         o->exclusive = exclusive ? 1 : 0;
 }
 
+void logosdb_options_set_random_seed(logosdb_options_t* o, size_t seed)
+{
+    if (o)
+        o->random_seed = seed;
+}
+
 static size_t text_byte_length(const char* text)
 {
     return text ? std::strlen(text) : 0;
@@ -276,6 +283,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     hp.M = opts->M;
     hp.ef_search = opts->ef_search;
     hp.distance = opts->distance;
+    hp.random_seed = opts->random_seed;
 
     if (!db->index.open(idx_path, hp, err))
     {

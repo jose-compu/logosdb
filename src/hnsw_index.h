@@ -29,6 +29,7 @@ struct HnswParams
     int M = 16;
     int ef_search = 1600;
     int distance = DIST_IP; /* DIST_IP, DIST_COSINE, or DIST_L2 */
+    size_t random_seed = 100;
 };
 
 // Thin wrapper around hnswlib for inner-product search on L2-normalized vectors.

@@ -111,7 +111,8 @@ PYBIND11_MODULE(_core, m)
                     int distance,
                     int dtype,
                     size_t max_text,
-                    bool exclusive)
+                    bool exclusive,
+                    size_t random_seed)
                  {
                      logosdb::Options o;
                      o.dim = dim;
@@ -124,6 +125,7 @@ PYBIND11_MODULE(_core, m)
                      o.dtype = dtype;
                      o.max_text = max_text;
                      o.exclusive = exclusive ? 1 : 0;
+                     o.random_seed = random_seed;
                      return std::make_unique<logosdb::DB>(path, o);
                  }),
              py::arg("path"),
@@ -137,6 +139,7 @@ PYBIND11_MODULE(_core, m)
              py::arg("dtype") = LOGOSDB_DTYPE_FLOAT32,
              py::arg("max_text") = 0,
              py::arg("exclusive") = false,
+             py::arg("random_seed") = 100,
              R"doc(Open or create a database at `path`.
 
 Args:
@@ -152,6 +155,7 @@ Args:
            Must match when reopening an existing database.
     max_text: max stored text bytes per row (0 = unlimited).
     exclusive: when True, block a second process from opening this directory.
+    random_seed: HNSW construction RNG seed (default 100). Affects new index topology only.
 )doc")
 
         .def(

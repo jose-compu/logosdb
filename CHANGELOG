@@ -5,6 +5,7 @@ logosdb change log
 ---------------------------------
 
   * **#168 — Optional `max_text` and exclusive flock.** `logosdb_options_set_max_text` (0 = unlimited) and `logosdb_options_set_exclusive` (default off). Lock file: `logosdb.lock` in the database directory. No on-disk format change.
+  * **#169 — HNSW `random_seed`.** `logosdb_options_set_random_seed` (default 100). Seeds graph construction on new indexes only; not persisted. Python `random_seed` and Node `randomSeed` open options.
 
 1.10.0  (2026-12-14) — core / PyPI / npm `logosdb`
 --------------------------------------------------

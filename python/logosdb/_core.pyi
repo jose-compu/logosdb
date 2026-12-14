@@ -46,6 +46,7 @@ class DB:
         dtype: int = 0,
         max_text: int = 0,
         exclusive: bool = False,
+        random_seed: int = 100,
     ) -> None: ...
     @property
     def dim(self) -> int: ...
