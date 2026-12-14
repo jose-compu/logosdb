@@ -70,7 +70,9 @@ struct ExclusiveFileLock
 #endif
 };
 
-bool exclusive_file_lock_open(const std::string& lock_path, ExclusiveFileLock& out, std::string& err);
+bool exclusive_file_lock_open(const std::string& lock_path,
+                              ExclusiveFileLock& out,
+                              std::string& err);
 void exclusive_file_lock_release(ExclusiveFileLock& lock);
 
 // Platform-specific wrapper macros

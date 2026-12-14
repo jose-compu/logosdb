@@ -338,7 +338,9 @@ size_t mmap_commit(MappedFile& map, size_t file_size)
 
 #endif
 
-bool exclusive_file_lock_open(const std::string& lock_path, ExclusiveFileLock& out, std::string& err)
+bool exclusive_file_lock_open(const std::string& lock_path,
+                              ExclusiveFileLock& out,
+                              std::string& err)
 {
     out = {};
 #ifdef LOGOSDB_WINDOWS
