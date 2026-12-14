@@ -84,6 +84,11 @@ extern "C"
      * option set fails with a clear error. No lock when off (current behavior). */
     void logosdb_options_set_exclusive(logosdb_options_t* opts, int exclusive);
 
+    /* HNSW graph construction RNG seed (default 100, hnswlib default). Not persisted;
+     * pass the same value when creating a new index. Ignored when loading an existing
+     * index from disk. Affects index topology only, not the public score formula. */
+    void logosdb_options_set_random_seed(logosdb_options_t* opts, size_t seed);
+
     /* ── Lifecycle ─────────────────────────────────────────────────────── */
 
     logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** errptr);
@@ -406,6 +411,7 @@ struct Options
     int dtype = LOGOSDB_DTYPE_FLOAT32; /* FLOAT32, FLOAT16, or INT8 */
     size_t max_text = 0;               /* 0 = unlimited */
     int exclusive = 0;                 /* non-zero = exclusive directory lock */
+    size_t random_seed = 100;          /* HNSW construction seed (create only) */
 };
 
 /* score: COSINE [-1,1], IP raw dot product, L2 = 1/(1+distance) in (0,1] */
@@ -449,6 +455,7 @@ class DB
             logosdb_options_set_max_text(o, opts.max_text);
         if (opts.exclusive)
             logosdb_options_set_exclusive(o, opts.exclusive);
+        logosdb_options_set_random_seed(o, opts.random_seed);
         char* err = nullptr;
         db_ = logosdb_open(path.c_str(), o, &err);
         logosdb_options_destroy(o);

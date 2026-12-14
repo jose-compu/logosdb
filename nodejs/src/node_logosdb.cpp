@@ -519,6 +519,7 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         int dtype = LOGOSDB_DTYPE_FLOAT32;
         size_t max_text = 0;
         int exclusive = 0;
+        size_t random_seed = 100;
 
         // Parse options object if provided
         if (info.Length() > 1 && info[1].IsObject())
@@ -568,6 +569,11 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             {
                 exclusive = 1;
             }
+            if (options.Has("randomSeed"))
+            {
+                random_seed = static_cast<size_t>(
+                    options.Get("randomSeed").As<Napi::Number>().Int64Value());
+            }
         }
 
         // Create options
@@ -579,6 +585,7 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         logosdb_options_set_M(opts, M);
         logosdb_options_set_ef_search(opts, ef_search);
         logosdb_options_set_distance(opts, distance);
+        logosdb_options_set_random_seed(opts, random_seed);
         if (logosdb_options_set_dtype(opts, dtype) != 0)
         {
             logosdb_options_destroy(opts);

@@ -2430,6 +2430,112 @@ TEST_SUITE("search_primitives")
         std::filesystem::remove_all(path);
     }
 
+    static std::vector<char> read_file_bytes(const std::string& file_path)
+    {
+        std::ifstream in(file_path, std::ios::binary);
+        REQUIRE(in.good());
+        return std::vector<char>(std::istreambuf_iterator<char>(in),
+                                 std::istreambuf_iterator<char>());
+    }
+
+    static std::vector<uint64_t> random_seed_build_top_k(const std::string& path,
+                                                         size_t hnsw_seed,
+                                                         bool set_seed,
+                                                         int dim,
+                                                         int n_vectors,
+                                                         int top_k,
+                                                         int query_seed)
+    {
+        std::filesystem::remove_all(path);
+        char* err = nullptr;
+        logosdb_options_t* o = logosdb_options_create();
+        logosdb_options_set_dim(o, dim);
+        logosdb_options_set_max_elements(o, static_cast<size_t>(n_vectors + 16));
+        logosdb_options_set_ef_search(o, 64);
+        logosdb_options_set_distance(o, LOGOSDB_DIST_COSINE);
+        if (set_seed)
+            logosdb_options_set_random_seed(o, hnsw_seed);
+        logosdb_t* db = logosdb_open(path.c_str(), o, &err);
+        logosdb_options_destroy(o);
+        REQUIRE(db != nullptr);
+        if (err)
+            free(err);
+
+        for (int i = 0; i < n_vectors; ++i)
+        {
+            std::vector<float> v = unit_vec(dim, 1000 + i);
+            uint64_t id = logosdb_put(db, v.data(), dim, "", nullptr, &err);
+            REQUIRE(id < static_cast<uint64_t>(n_vectors + 16));
+            if (err)
+            {
+                free(err);
+                err = nullptr;
+            }
+        }
+
+        std::vector<float> q = unit_vec(dim, query_seed);
+        logosdb_search_result_t* sr = logosdb_search(db, q.data(), dim, top_k, &err);
+        REQUIRE(sr != nullptr);
+        if (err)
+        {
+            free(err);
+            err = nullptr;
+        }
+        std::vector<uint64_t> ids;
+        int n = logosdb_result_count(sr);
+        ids.reserve(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i)
+            ids.push_back(logosdb_result_id(sr, i));
+        logosdb_result_free(sr);
+        logosdb_close(db);
+        return ids;
+    }
+
+    TEST_CASE("random_seed: same seed yields identical neighbor lists")
+    {
+        const int dim = 8;
+        const int n_vectors = 48;
+        const int top_k = 10;
+        const size_t seed = 100;
+        std::string path_a = tmp_path("logosdb_test_rs_a");
+        std::string path_b = tmp_path("logosdb_test_rs_b");
+        auto ids_a = random_seed_build_top_k(path_a, seed, true, dim, n_vectors, top_k, 4242);
+        auto ids_b = random_seed_build_top_k(path_b, seed, true, dim, n_vectors, top_k, 4242);
+        CHECK(ids_a == ids_b);
+        std::filesystem::remove_all(path_a);
+        std::filesystem::remove_all(path_b);
+    }
+
+    TEST_CASE("random_seed: default matches explicit 100")
+    {
+        const int dim = 8;
+        const int n_vectors = 48;
+        const int top_k = 10;
+        std::string path_def = tmp_path("logosdb_test_rs_def");
+        std::string path_100 = tmp_path("logosdb_test_rs_100");
+        auto ids_def = random_seed_build_top_k(path_def, 0, false, dim, n_vectors, top_k, 4242);
+        auto ids_100 = random_seed_build_top_k(path_100, 100, true, dim, n_vectors, top_k, 4242);
+        CHECK(ids_def == ids_100);
+        std::filesystem::remove_all(path_def);
+        std::filesystem::remove_all(path_100);
+    }
+
+    TEST_CASE("random_seed: different seeds change on-disk index bytes")
+    {
+        const int dim = 8;
+        const int n_vectors = 48;
+        const int top_k = 10;
+        std::string path_100 = tmp_path("logosdb_test_rs_diff_a");
+        std::string path_other = tmp_path("logosdb_test_rs_diff_b");
+        (void)random_seed_build_top_k(path_100, 100, true, dim, n_vectors, top_k, 4242);
+        (void)random_seed_build_top_k(path_other, 9999, true, dim, n_vectors, top_k, 4242);
+        auto idx_100 = read_file_bytes(path_100 + "/hnsw.idx");
+        auto idx_other = read_file_bytes(path_other + "/hnsw.idx");
+        CHECK(idx_100 != idx_other);
+        std::filesystem::remove_all(path_100);
+        std::filesystem::remove_all(path_other);
+    }
+
     TEST_CASE("logosdb_set_ef_search rejects out of range")
     {
         std::string path = tmp_path("logosdb_test_ef_range");
