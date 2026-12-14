@@ -2503,6 +2503,62 @@ TEST_SUITE("search_primitives")
     }
 }
 
+TEST_SUITE("stats_capacity")
+{
+    TEST_CASE("stats: grow_events and index_capacity")
+    {
+        std::string path = tmp_path("logosdb_stats_grow");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .max_elements = 16});
+        for (int i = 0; i < 65; ++i)
+            db.put(unit_vec(dim, 9600 + i));
+        auto s = db.get_stats();
+        CHECK(s.grow_events == 3);
+        CHECK(s.index_capacity == logosdb_index_capacity(db.handle()));
+        CHECK(s.index_capacity == 128);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("stats: tombstone_ratio and compact_hint")
+    {
+        std::string path = tmp_path("logosdb_stats_tomb");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        logosdb::DB db(path, {.dim = dim, .max_elements = 256});
+        for (int i = 0; i < 100; ++i)
+            db.put(unit_vec(dim, 9700 + i));
+        for (int i = 0; i < 40; ++i)
+            db.del(static_cast<uint64_t>(i));
+        auto s = db.get_stats();
+        CHECK(s.tombstones == 40);
+        CHECK(s.rows_total == 100);
+        CHECK(std::abs(s.tombstone_ratio - 0.4) < 0.01);
+        CHECK(s.compact_hint == 1);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("logosdb_stats_ex: LOGOSDB_STATS_V0_BYTES omits new fields")
+    {
+        std::string path = tmp_path("logosdb_stats_ex");
+        std::filesystem::remove_all(path);
+        logosdb::DB db(path, {.dim = 4, .max_elements = 16});
+        db.put(unit_vec(4, 9800));
+        logosdb_stats_t full{};
+        REQUIRE(logosdb_stats_ex(db.handle(), &full, LOGOSDB_STATS_V1_BYTES) == 0);
+        CHECK(full.grow_events == 0);
+        CHECK(full.index_capacity == 16);
+
+        alignas(logosdb_stats_t) unsigned char legacy[LOGOSDB_STATS_V0_BYTES];
+        std::memset(legacy, 0xFF, sizeof(legacy));
+        logosdb_stats_t* partial = reinterpret_cast<logosdb_stats_t*>(legacy);
+        REQUIRE(logosdb_stats_ex(db.handle(), partial, LOGOSDB_STATS_V0_BYTES) == 0);
+        CHECK(partial->rows_total == 1);
+        CHECK(partial->sync_calls == 0);
+        std::filesystem::remove_all(path);
+    }
+}
+
 TEST_SUITE("capacity")
 {
     TEST_CASE("capacity: auto-grow, persist, cap, batch, update, open rules, ts_range")

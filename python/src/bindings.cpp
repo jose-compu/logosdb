@@ -522,6 +522,12 @@ Returns:
                 d["update_failed"] = s.update_failed;
                 d["sync_calls"] = s.sync_calls;
                 d["ef_search"] = s.ef_search;
+                d["index_capacity"] = s.index_capacity;
+                d["max_capacity"] = s.max_capacity;
+                d["grow_events"] = s.grow_events;
+                d["last_grow_ms"] = s.last_grow_ms;
+                d["tombstone_ratio"] = s.tombstone_ratio;
+                d["compact_hint"] = s.compact_hint != 0;
                 return d;
             },
             "Operation counters and store health fields.")

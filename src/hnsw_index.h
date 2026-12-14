@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -82,10 +83,15 @@ class HnswIndex
 
     void set_ef(int ef);
 
+    uint64_t grow_events() const;
+    uint64_t last_grow_ms() const;
+
   private:
     struct Impl;
     Impl* impl_ = nullptr;
     std::string path_;
+    std::atomic<uint64_t> grow_events_{0};
+    std::atomic<uint64_t> last_grow_ms_{0};
 };
 
 }  // namespace internal

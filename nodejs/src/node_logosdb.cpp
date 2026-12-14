@@ -1478,6 +1478,12 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         obj.Set("update_failed", Napi::Number::New(env, static_cast<double>(s.update_failed)));
         obj.Set("sync_calls", Napi::Number::New(env, static_cast<double>(s.sync_calls)));
         obj.Set("ef_search", Napi::Number::New(env, s.ef_search));
+        obj.Set("index_capacity", Napi::Number::New(env, static_cast<double>(s.index_capacity)));
+        obj.Set("max_capacity", Napi::Number::New(env, static_cast<double>(s.max_capacity)));
+        obj.Set("grow_events", Napi::Number::New(env, static_cast<double>(s.grow_events)));
+        obj.Set("last_grow_ms", Napi::Number::New(env, static_cast<double>(s.last_grow_ms)));
+        obj.Set("tombstone_ratio", Napi::Number::New(env, s.tombstone_ratio));
+        obj.Set("compact_hint", Napi::Boolean::New(env, s.compact_hint != 0));
         return obj;
     }
 

@@ -80,6 +80,14 @@ export interface DbStats {
   sync_calls: number;
   /** Current HNSW query beam (runtime + open-time default). */
   ef_search: number;
+  index_capacity: number;
+  /** Hard slot cap from open options (0 = none). */
+  max_capacity: number;
+  grow_events: number;
+  last_grow_ms: number;
+  tombstone_ratio: number;
+  /** True when tombstone_ratio > 0.3 (consider compact). */
+  compact_hint: boolean;
 }
 
 export interface TsRangeOptions {
