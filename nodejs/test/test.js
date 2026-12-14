@@ -659,6 +659,21 @@ describe('LogosDB Node.js', function() {
       db.close();
     });
 
+    it('rejects efSearch above 4096 at open and caps searchTsRange candidateK', () => {
+      dbPath = createTempDir();
+      assert.throws(() => new DB(dbPath, { dim: 4, efSearch: 4097 }), /4096/);
+      const db = new DB(dbPath, { dim: 4, efSearch: 32 });
+      const v = [1, 0, 0, 0];
+      db.put(v, 'a', '2020-01-01T00:00:00Z');
+      assert.throws(
+        () => db.searchTsRange(v, { topK: 3, candidateK: 100001 }),
+        /LOGOSDB_CANDIDATE_K_MAX/,
+      );
+      const hits = db.searchTsRange(v, { topK: 3, candidateK: 100000 });
+      assert.ok(hits.length >= 1);
+      db.close();
+    });
+
     it('stats reports capacity growth and tombstones', () => {
       dbPath = createTempDir();
       const db = new DB(dbPath, { dim: 4, maxElements: 16 });

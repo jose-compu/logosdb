@@ -95,6 +95,13 @@ static void set_err(char** errptr, const std::string& msg)
     }
 }
 
+static const char k_ef_search_range_err[] = "ef_search must be from 1 to 4096";
+
+static bool ef_in_capped_range(int ef)
+{
+    return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
+}
+
 int logosdb_l2_normalize(float* vec, int dim);
 
 /* ── Options ───────────────────────────────────────────────────────── */
@@ -168,6 +175,12 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     if (!path || !opts || opts->dim <= 0)
     {
         set_err(errptr, "invalid arguments: path and dim > 0 required");
+        return nullptr;
+    }
+
+    if (!ef_in_capped_range(opts->ef_search))
+    {
+        set_err(errptr, k_ef_search_range_err);
         return nullptr;
     }
 
@@ -790,13 +803,6 @@ void logosdb_row_free(logosdb_row_t* r)
 
 /* ── Search ────────────────────────────────────────────────────────── */
 
-static const char k_ef_search_range_err[] = "ef_search must be from 1 to 4096";
-
-static bool ef_in_capped_range(int ef)
-{
-    return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
-}
-
 static bool
 resolve_effective_ef(const logosdb_t* db, const logosdb_id_filter_t* f, int* out_ef, char** errptr)
 {
@@ -922,6 +928,12 @@ logosdb_search_result_t* logosdb_search_ts_range_ex(logosdb_t* db,
     if (top_k <= 0)
     {
         set_err(errptr, "top_k must be > 0");
+        db->st_search_ts_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (candidate_k > LOGOSDB_CANDIDATE_K_MAX)
+    {
+        set_err(errptr, "candidate_k exceeds LOGOSDB_CANDIDATE_K_MAX");
         db->st_search_ts_fail.fetch_add(1, std::memory_order_relaxed);
         return nullptr;
     }

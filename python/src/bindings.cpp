@@ -140,7 +140,7 @@ Args:
     max_capacity: optional hard slot cap (0 = unlimited; not persisted on disk).
     ef_construction: HNSW build-time search width (default 200).
     M: HNSW graph out-degree (default 16).
-    ef_search: HNSW query-time search width (default 1600).
+    ef_search: HNSW query-time search width (default 1600, range 1..4096). Out of range, construction raises.
     distance: distance metric (DIST_IP, DIST_COSINE, or DIST_L2; default DIST_IP).
     dtype: on-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, or DTYPE_INT8; default DTYPE_FLOAT32).
            Must match when reopening an existing database.
