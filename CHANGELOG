@@ -1,11 +1,17 @@
 logosdb change log
 ==================
 
-1.11.0  (unreleased) — hardening
----------------------------------
+1.11.0  (2026-12-14) — core / PyPI / npm `logosdb`
+--------------------------------------------------
 
-  * **#168 — Optional `max_text` and exclusive flock.** `logosdb_options_set_max_text` (0 = unlimited) and `logosdb_options_set_exclusive` (default off). Lock file: `logosdb.lock` in the database directory. No on-disk format change.
-  * **#169 — HNSW `random_seed`.** `logosdb_options_set_random_seed` (default 100). Seeds graph construction on new indexes only; not persisted. Python `random_seed` and Node `randomSeed` open options.
+  * **Hardening: caps, fuzz, flock, adapters.** Search APIs enforce documented caps on `k`, `candidate_k`, and open-time `ef_search` ([#166](https://github.com/jose-compu/logosdb/issues/166)). libFuzzer harnesses cover NDJSON, metadata lines, filters, and truncated headers ([#167](https://github.com/jose-compu/logosdb/issues/167)). Optional `max_text` and directory exclusive flock default off ([#168](https://github.com/jose-compu/logosdb/issues/168)). HNSW `random_seed` for reproducible new indexes ([#169](https://github.com/jose-compu/logosdb/issues/169)). Python integration adapters share MCP-aligned validation and redacted HTTP errors ([#111](https://github.com/jose-compu/logosdb/issues/111)).
+    On-disk format unchanged. Codex plugin 0.3.4 pins logosdb-mcp-server 1.4.11.
+  * Ships with `logosdb-mcp-server` **1.4.11** (depends on `logosdb` ^1.11.0).
+
+1.4.11  (2026-12-14) — `logosdb-mcp-server` only
+-----------------------------------------------
+
+  * Depend on `logosdb` **^1.11.0** (npm publish workflow in `.github/workflows/publish.yml`).
 
 1.10.0  (2026-12-14) — core / PyPI / npm `logosdb`
 --------------------------------------------------

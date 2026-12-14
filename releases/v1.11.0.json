@@ -1,0 +1,21 @@
+{
+  "core_version": "1.11.0",
+  "mcp_version": "1.4.11",
+  "n8n_version": "1.0.3",
+  "date": "2026-12-14",
+  "prev_tag": "v1.10.0",
+  "release_kind": "Minor",
+  "title": "Hardening: caps, fuzz, flock, adapters",
+  "change_summary": "Search APIs enforce documented caps on `k`, `candidate_k`, and open-time `ef_search` ([#166](https://github.com/jose-compu/logosdb/issues/166)). libFuzzer harnesses cover NDJSON, metadata lines, filters, and truncated headers ([#167](https://github.com/jose-compu/logosdb/issues/167)). Optional `max_text` and directory exclusive flock default off ([#168](https://github.com/jose-compu/logosdb/issues/168)). HNSW `random_seed` for reproducible new indexes ([#169](https://github.com/jose-compu/logosdb/issues/169)). Python integration adapters share MCP-aligned validation and redacted HTTP errors ([#111](https://github.com/jose-compu/logosdb/issues/111)).",
+  "bindings_note": "On-disk format unchanged. Codex plugin 0.3.4 pins logosdb-mcp-server 1.4.11.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "Safer search limits, optional text cap and flock, reproducible HNSW builds.",
+  "highlights": [
+    {"name": "Search caps", "desc": "Hard limits on k, candidate_k, and ef_search match the public contract."},
+    {"name": "Fuzz harnesses", "desc": "Continuous fuzzing for parsers and filter structs catches malformed input early."},
+    {"name": "max_text + flock", "desc": "Optional metadata size limit and logosdb.lock exclusive open for embedders."},
+    {"name": "Adapter audit", "desc": "Python integrations validate namespaces and redact secrets in embedding errors."}
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}

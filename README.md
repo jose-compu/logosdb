@@ -1,6 +1,6 @@
 [![LogosDB MCP server](https://mcprush.com/badge/logosdb-mcp/card.svg)](https://mcprush.com/to/logosdb-mcp?ref=badge)
 
-[![LogosDB v1.10.0 release banner](assets/banners/linkedin-v1.10.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.10.0)
+[![LogosDB v1.11.0 release banner](assets/banners/linkedin-v1.11.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.11.0)
 
 [![CI](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/logosdb.svg)](https://pypi.org/project/logosdb/)
@@ -8,13 +8,14 @@
 
 LogosDB is an embedded vector database for agent memory and RAG. The C++ core stores vectors in mmap-backed files and searches them with HNSW (hnswlib). Python and Node bindings wrap the same on-disk format. The [`logosdb-mcp-server`](mcp/README.md) package adds a local MCP server for Claude Code, Codex, and other MCP clients.
 
-## Install (1.10.0)
+## Packages (release 1.11.0)
 
-| Package | Install |
-|---------|---------|
-| Python | `pip install logosdb==1.10.0` |
-| Node.js | `npm install logosdb@1.10.0` |
-| MCP server | `npm install logosdb-mcp-server@1.4.10` |
+| Package | Version | Install |
+|---------|---------|---------|
+| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.11.0 | `pip install logosdb==1.11.0` |
+| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.11.0 | `npm install logosdb@1.11.0` |
+| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.11 | `npm install logosdb-mcp-server@1.4.11` |
+| [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.0.3 | `npm install n8n-nodes-logosdb@1.0.3` |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
 
@@ -23,7 +24,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
 ## Features
 
 - HNSW ANN search with cosine, inner product, or L2; optional timestamp and id filters, batch search, and hybrid lexical fusion.
-- Default HNSW `ef_search` is **1600** (tunable at runtime and per query, max **4096** via `logosdb_set_ef_search`).
+- Default HNSW `ef_search` is **1600** (tunable at runtime and per query, max **4096** via `logosdb_set_ef_search`); open and per-query search caps enforce documented limits (1.11.0).
+- Optional `max_text`, directory `exclusive` flock (`logosdb.lock`), and HNSW `random_seed` on new indexes (1.11.0).
 - `stats()` and `logosdb_stats_ex` expose row counts, `ef_search`, `index_capacity`, `grow_events`, `tombstone_ratio`, and `compact_hint`.
 - `sync()`, `compact`, and optional float16/int8 storage dtypes on Python and Node.
 - Thread-safe API on one open handle; single-writer per database directory.
@@ -45,7 +47,7 @@ Local embeddings for examples and the MCP server use **MiniLM** (`sentence-trans
 Vectors are supplied by the caller (embedding step not included except in the optional MiniLM example below).
 
 ```bash
-pip install logosdb==1.10.0
+pip install logosdb==1.11.0
 ```
 
 ```python
@@ -70,7 +72,7 @@ print(f"score={hits[0].score:.4f} rows_live={stats['rows_live']}")
 Optional local MiniLM (downloads model weights on first run):
 
 ```bash
-pip install logosdb==1.10.0 sentence-transformers
+pip install logosdb==1.11.0 sentence-transformers
 ```
 
 ```python
@@ -98,7 +100,7 @@ More Python APIs (batch NDJSON, `compact`, integrations): [examples/python/](exa
 ## Node quickstart
 
 ```bash
-npm install logosdb@1.10.0
+npm install logosdb@1.11.0
 ```
 
 ```javascript
@@ -129,14 +131,18 @@ Details: [nodejs/README.md](nodejs/README.md).
 [`logosdb-mcp-server`](mcp/README.md) indexes files and text into namespaced databases on disk. Configure `.claude/mcp.json` (this repo ships an example) or run:
 
 ```bash
-npm install logosdb-mcp-server@1.4.10
+npm install logosdb-mcp-server@1.4.11
 ```
 
 Setup, tools, chunking, and embedding providers are documented in [mcp/README.md](mcp/README.md). Codex users: [plugins/codex-semantic-memory](plugins/codex-semantic-memory/README.md).
 
 ## Roadmap
 
-Open work: [issues](https://github.com/jose-compu/logosdb/issues?q=is%3Aissue+is%3Aopen). Next minor release **1.11.0** (hardening): cap search parameters ([#166](https://github.com/jose-compu/logosdb/issues/166)), fuzz malformed inputs ([#167](https://github.com/jose-compu/logosdb/issues/167)), optional `max_text` / exclusive flock ([#168](https://github.com/jose-compu/logosdb/issues/168)), HNSW `random_seed` ([#169](https://github.com/jose-compu/logosdb/issues/169)), Python adapter security audit ([#111](https://github.com/jose-compu/logosdb/issues/111)).
+### **SHIPPED** [1.11.0](https://github.com/jose-compu/logosdb/releases/tag/v1.11.0) — minor — hardening
+
+  * [#166](https://github.com/jose-compu/logosdb/issues/166) search caps; [#167](https://github.com/jose-compu/logosdb/issues/167) fuzz harnesses; [#168](https://github.com/jose-compu/logosdb/issues/168) `max_text` / exclusive flock; [#169](https://github.com/jose-compu/logosdb/issues/169) `random_seed`; [#111](https://github.com/jose-compu/logosdb/issues/111) Python adapter audit. `logosdb-mcp-server` **1.4.11**, Codex plugin **0.3.4**.
+
+Open work: [issues](https://github.com/jose-compu/logosdb/issues?q=is%3Aissue+is%3Aopen).
 
 Shipped milestone notes: [docs/release-milestones.md](docs/release-milestones.md).
 

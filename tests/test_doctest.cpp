@@ -2366,17 +2366,17 @@ TEST_SUITE("search_primitives")
             _exit(0);
         }
 
+        int status = 0;
+        REQUIRE(waitpid(child, &status, 0) == child);
+        CHECK(WIFEXITED(status));
+        CHECK(WEXITSTATUS(status) == 0);
+
         char* err = nullptr;
         logosdb_options_t* o = logosdb_options_create();
         logosdb_options_set_dim(o, dim);
         logosdb_t* parent_db = logosdb_open(path.c_str(), o, &err);
         logosdb_options_destroy(o);
         REQUIRE(parent_db != nullptr);
-
-        int status = 0;
-        REQUIRE(waitpid(child, &status, 0) == child);
-        CHECK(WIFEXITED(status));
-        CHECK(WEXITSTATUS(status) == 0);
 
         logosdb_close(parent_db);
         std::filesystem::remove_all(path);

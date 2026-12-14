@@ -46,13 +46,9 @@ Past releases are summarized in the [CHANGELOG](../CHANGELOG) and the [closed mi
   * [#209](https://github.com/jose-compu/logosdb/issues/209) — Default HNSW `ef_search` raised to **1600** after a 100k-vector recall sweep (recall@10 on the 100k fixture went from about 0.24 to 0.95).
   * [#197](https://github.com/jose-compu/logosdb/issues/197) runtime/per-query `ef_search`; [#198](https://github.com/jose-compu/logosdb/issues/198) stats capacity and compaction hint. `logosdb-mcp-server` **1.4.10**, Codex plugin **0.3.3**.
 
-### **OPEN** 1.11.0 — minor — hardening
+### **SHIPPED** [1.11.0](https://github.com/jose-compu/logosdb/releases/tag/v1.11.0) — minor — hardening
 
-  * [#166](https://github.com/jose-compu/logosdb/issues/166) — Cap `k`, `candidate_k`, and `ef_search` on the new search APIs.
-  * [#167](https://github.com/jose-compu/logosdb/issues/167) — Fuzz NDJSON, `meta.jsonl` lines, filter structs, and a truncated storage header.
-  * [#168](https://github.com/jose-compu/logosdb/issues/168) — Optional `max_text` and optional exclusive `flock`, both default off.
-  * [#169](https://github.com/jose-compu/logosdb/issues/169) — Expose HNSW `random_seed`, default 100.
-  * [#111](https://github.com/jose-compu/logosdb/issues/111) — Audit Python integration adapters (passthrough, paths, secrets).
+  * [#166](https://github.com/jose-compu/logosdb/issues/166) search caps; [#167](https://github.com/jose-compu/logosdb/issues/167) fuzz harnesses; [#168](https://github.com/jose-compu/logosdb/issues/168) `max_text` / exclusive flock; [#169](https://github.com/jose-compu/logosdb/issues/169) `random_seed`; [#111](https://github.com/jose-compu/logosdb/issues/111) Python adapter audit. `logosdb-mcp-server` **1.4.11**, Codex plugin **0.3.4**.
 
 Unscheduled for now: identity and payload ([#170](https://github.com/jose-compu/logosdb/issues/170), [#143](https://github.com/jose-compu/logosdb/issues/143), [#171](https://github.com/jose-compu/logosdb/issues/171)) and the scheduled benchmark-regression CI job ([#199](https://github.com/jose-compu/logosdb/issues/199)) have no target version yet.
 
