@@ -58,6 +58,7 @@ class BannerData:
     packages: list[tuple[str, str]] = field(default_factory=list)
     install: str = ""
     github: str = GITHUB_DEFAULT
+    accent: tuple[int, int, int] | None = None
 
 
 class FontSet:
@@ -215,6 +216,7 @@ def build_banner_data(args: argparse.Namespace) -> BannerData:
         or ""
     )
     github = args.github or base.get("github") or GITHUB_DEFAULT
+    accent = _parse_accent(base.get("accent"))
 
     return BannerData(
         version=str(version).lstrip("v"),
@@ -226,7 +228,17 @@ def build_banner_data(args: argparse.Namespace) -> BannerData:
         packages=packages,
         install=str(install),
         github=str(github),
+        accent=accent,
     )
+
+
+def _parse_accent(raw: Any) -> tuple[int, int, int] | None:
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s.startswith("#") or len(s) != 7:
+        raise ValueError("accent must be a #RRGGBB hex color")
+    return (int(s[1:3], 16), int(s[3:5], 16), int(s[5:7], 16))
 
 
 def render(data: BannerData, logo_path: Path, out_path: Path) -> None:
@@ -234,7 +246,10 @@ def render(data: BannerData, logo_path: Path, out_path: Path) -> None:
     img = Image.new("RGB", (CANVAS_W, CANVAS_H), BG)
     draw = ImageDraw.Draw(img)
 
-    draw.rectangle((0, 0, 6, CANVAS_H), fill=ACCENT_BAR)
+    accent = data.accent or ACCENT_BAR
+    accent_dim = accent if data.accent else TEAL_DIM
+
+    draw.rectangle((0, 0, 6, CANVAS_H), fill=accent)
 
     panel = (72, 72, 252, 272)
     draw.rounded_rectangle(panel, radius=24, fill=PANEL, outline=PANEL_BORDER, width=2)
@@ -252,7 +267,8 @@ def render(data: BannerData, logo_path: Path, out_path: Path) -> None:
 
     ver_top = 192
     ver_label = f"v{data.version}"
-    draw.text((x0, ver_top), ver_label, fill=TEAL, font=fonts.display_xl)
+    ver_color = accent if data.accent else TEAL
+    draw.text((x0, ver_top), ver_label, fill=ver_color, font=fonts.display_xl)
     ver_bottom = _bbox_bottom(draw, x0, ver_top, ver_label, fonts.display_xl)
 
     ver_w = _text_w(draw, ver_label, fonts.display_xl)
@@ -288,7 +304,7 @@ def render(data: BannerData, logo_path: Path, out_path: Path) -> None:
     name_x = x0 + 20
     for item in data.highlights[:3]:
         cy = y + 11
-        draw.ellipse((x0, cy - bullet_r, x0 + bullet_r * 2, cy + bullet_r), fill=TEAL_DIM)
+        draw.ellipse((x0, cy - bullet_r, x0 + bullet_r * 2, cy + bullet_r), fill=accent_dim)
         draw.text((name_x, y), item.name, fill=BODY, font=fonts.mono_sm)
         row_bottom = _bbox_bottom(draw, name_x, y, item.name, fonts.mono_sm)
         if item.desc:

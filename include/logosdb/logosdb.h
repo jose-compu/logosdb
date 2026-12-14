@@ -89,6 +89,32 @@ extern "C"
      * index from disk. Affects index topology only, not the public score formula. */
     void logosdb_options_set_random_seed(logosdb_options_t* opts, size_t seed);
 
+    typedef struct logosdb_producer_t
+    {
+        const char* model_id;
+        const char* point;
+        int dim;
+        int dtype; /* LOGOSDB_DTYPE_FLOAT32 or LOGOSDB_DTYPE_FLOAT16 */
+    } logosdb_producer_t;
+
+    /* Optional Neuralese producer tag written as `{db_dir}/producer.json` when a database is
+     * created with a producer (v=1 JSON: model_id, point, dim, dtype). Absence means a pre-1.12.0
+     * database; existing directories without this file open unchanged. */
+    int logosdb_options_set_producer(logosdb_options_t* opts, const logosdb_producer_t* producer);
+    /* NULL clears. Returns 0, or -1 if dtype/lengths are illegal. Copies the strings. */
+
+    int logosdb_producer_get(const logosdb_t* db,
+                             char* model_id,
+                             size_t model_id_cap,
+                             char* point,
+                             size_t point_cap,
+                             int* dim,
+                             int* dtype);
+    /* 0 = no tag, 1 = written, -1 = buffer too small or null db. */
+
+    int logosdb_check_producer(const logosdb_t* db, const logosdb_producer_t* producer, char** errptr);
+    /* 0 match, -1 mismatch (*errptr allocated). */
+
     /* ── Lifecycle ─────────────────────────────────────────────────────── */
 
     logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** errptr);
@@ -392,12 +418,21 @@ extern "C"
 
 #ifdef __cplusplus
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace logosdb
 {
+
+struct Producer
+{
+    std::string model_id;
+    std::string point;
+    int dim = 0;
+    int dtype = LOGOSDB_DTYPE_FLOAT32;
+};
 
 struct Options
 {
@@ -412,6 +447,8 @@ struct Options
     size_t max_text = 0;               /* 0 = unlimited */
     int exclusive = 0;                 /* non-zero = exclusive directory lock */
     size_t random_seed = 100;          /* HNSW construction seed (create only) */
+    bool has_producer = false;
+    Producer producer;
 };
 
 /* score: COSINE [-1,1], IP raw dot product, L2 = 1/(1+distance) in (0,1] */
@@ -456,6 +493,20 @@ class DB
         if (opts.exclusive)
             logosdb_options_set_exclusive(o, opts.exclusive);
         logosdb_options_set_random_seed(o, opts.random_seed);
+        if (opts.has_producer)
+        {
+            logosdb_producer_t p{};
+            p.model_id = opts.producer.model_id.c_str();
+            p.point = opts.producer.point.c_str();
+            p.dim = opts.producer.dim;
+            p.dtype = opts.producer.dtype;
+            if (logosdb_options_set_producer(o, &p) != 0)
+            {
+                logosdb_options_destroy(o);
+                throw std::runtime_error(
+                    "logosdb_options_set_producer: invalid producer fields");
+            }
+        }
         char* err = nullptr;
         db_ = logosdb_open(path.c_str(), o, &err);
         logosdb_options_destroy(o);
@@ -769,6 +820,42 @@ class DB
     size_t count() const { return logosdb_count(db_); }
     size_t count_live() const { return logosdb_count_live(db_); }
     int dim() const { return logosdb_dim(db_); }
+
+    std::optional<Producer> producer() const
+    {
+        char model[257];
+        char point[129];
+        int d = 0;
+        int dt = 0;
+        const int rc = logosdb_producer_get(db_, model, sizeof(model), point, sizeof(point), &d, &dt);
+        if (rc == 0)
+            return std::nullopt;
+        if (rc < 0)
+            throw std::runtime_error("logosdb_producer_get failed");
+        Producer p;
+        p.model_id = model;
+        p.point = point;
+        p.dim = d;
+        p.dtype = dt;
+        return p;
+    }
+
+    void check_producer(const Producer& expected)
+    {
+        logosdb_producer_t p{};
+        p.model_id = expected.model_id.c_str();
+        p.point = expected.point.c_str();
+        p.dim = expected.dim;
+        p.dtype = expected.dtype;
+        char* err = nullptr;
+        if (logosdb_check_producer(db_, &p, &err) != 0)
+        {
+            std::string msg = err ? err : "producer mismatch";
+            free(err);
+            throw std::runtime_error(msg);
+        }
+        free(err);
+    }
 
     /* Ids of rows that are still in the index (tombstones omitted). */
     std::vector<uint64_t> live_ids() const

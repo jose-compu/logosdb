@@ -115,6 +115,16 @@ class DB {
     this._db.setEfSearch(ef);
   }
 
+  producer() {
+    this._checkClosed();
+    return this._db.producer();
+  }
+
+  checkProducer(producer) {
+    this._checkClosed();
+    this._db.checkProducer(producer);
+  }
+
   getMany(ids) {
     this._checkClosed();
     const flat = this._db.getMany(ids);

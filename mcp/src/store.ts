@@ -11,9 +11,22 @@ import type { Row, SearchHit } from 'logosdb';
 
 export type { Row, SearchHit };
 
+export interface ProducerTag {
+  modelId: string;
+  point: string;
+  dim: number;
+  dtype: 'float32' | 'float16';
+}
+
 type LogosDBCtor = new (
   p: string,
-  opts?: { dim?: number; maxElements?: number; distance?: number },
+  opts?: {
+    dim?: number;
+    maxElements?: number;
+    distance?: number;
+    dtype?: number;
+    producer?: { modelId: string; point: string; dim?: number; dtype?: number };
+  },
 ) => LogosDB;
 
 let nativeCache: { DB: LogosDBCtor; DIST_COSINE: number } | null = null;
@@ -113,12 +126,59 @@ interface LogosDB {
     tombstone_ratio: number;
     compact_hint: boolean;
   };
+  producer(): {
+    modelId: string;
+    point: string;
+    dim: number;
+    dtype: number;
+  } | null;
+  checkProducer(producer: {
+    modelId: string;
+    point: string;
+    dim?: number;
+    dtype?: number;
+  }): void;
   close(): void;
+}
+
+type OpenEntry = {
+  db: LogosDB;
+  dim: number;
+  producer: ProducerTag | null;
+};
+
+function producerTagKey(tag: ProducerTag): string {
+  return `${tag.modelId}|${tag.point}|${tag.dim}|${tag.dtype}`;
+}
+
+function mismatchMessage(expected: ProducerTag, got: ProducerTag): string {
+  return (
+    `producer mismatch: expected model_id="${expected.modelId}" point="${expected.point}" ` +
+    `dim=${expected.dim} dtype=${expected.dtype}, got model_id="${got.modelId}" point="${got.point}" ` +
+    `dim=${got.dim} dtype=${got.dtype}`
+  );
+}
+
+function producerFromDb(db: LogosDB): ProducerTag | null {
+  const p = db.producer();
+  if (!p) return null;
+  const dtype: ProducerTag['dtype'] = p.dtype === 1 ? 'float16' : 'float32';
+  return { modelId: p.modelId, point: p.point, dim: p.dim, dtype };
+}
+
+function tagFromOpenOpts(dim: number, opts?: { producer?: ProducerTag; dtype?: number }): ProducerTag | null {
+  if (!opts?.producer) return null;
+  return {
+    modelId: opts.producer.modelId,
+    point: opts.producer.point,
+    dim: opts.producer.dim,
+    dtype: opts.producer.dtype,
+  };
 }
 
 export class NamespaceStore {
   private readonly root: string;
-  private readonly dbs = new Map<string, LogosDB>();
+  private readonly dbs = new Map<string, OpenEntry>();
 
   constructor(root: string) {
     this.root = root;
@@ -133,22 +193,73 @@ export class NamespaceStore {
     return path.join(this.root, namespace);
   }
 
-  open(namespace: string, dim: number): LogosDB {
-    if (this.dbs.has(namespace)) return this.dbs.get(namespace)!;
+  open(
+    namespace: string,
+    dim: number,
+    opts?: { producer?: ProducerTag; dtype?: number },
+  ): LogosDB {
+    const wantProducer = tagFromOpenOpts(dim, opts);
+    const existing = this.dbs.get(namespace);
+    if (existing) {
+      const diskProducer = producerFromDb(existing.db);
+      const effective = wantProducer ?? diskProducer;
+      if (effective) {
+        if (existing.dim !== effective.dim) {
+          throw new Error(
+            `producer mismatch: expected dim=${effective.dim}, got dim=${existing.dim}`,
+          );
+        }
+        if (
+          existing.producer &&
+          producerTagKey(existing.producer) !== producerTagKey(effective)
+        ) {
+          throw new Error(mismatchMessage(existing.producer, effective));
+        }
+        if (!existing.producer && diskProducer) {
+          existing.producer = diskProducer;
+        }
+      }
+      return existing.db;
+    }
 
     const { DB, DIST_COSINE } = getNative();
     const p = this.nsPath(namespace);
     fs.mkdirSync(p, { recursive: true });
 
-    const db = new DB(p, { dim, distance: DIST_COSINE });
-    this.dbs.set(namespace, db);
+    const dbOpts: {
+      dim: number;
+      distance: number;
+      dtype?: number;
+      producer?: { modelId: string; point: string; dim: number; dtype: number };
+    } = { dim, distance: DIST_COSINE };
+    if (opts?.dtype !== undefined) dbOpts.dtype = opts.dtype;
+    if (wantProducer) {
+      dbOpts.producer = {
+        modelId: wantProducer.modelId,
+        point: wantProducer.point,
+        dim: wantProducer.dim,
+        dtype: wantProducer.dtype === 'float16' ? 1 : 0,
+      };
+    }
+    const db = new DB(p, dbOpts);
+    const loaded = producerFromDb(db);
+    const entry: OpenEntry = {
+      db,
+      dim,
+      producer: wantProducer ?? loaded,
+    };
+    if (entry.producer && loaded && producerTagKey(entry.producer) !== producerTagKey(loaded)) {
+      throw new Error(mismatchMessage(entry.producer, loaded));
+    }
+    if (!entry.producer && loaded) entry.producer = loaded;
+    this.dbs.set(namespace, entry);
     return db;
   }
 
   get(namespace: string): LogosDB {
-    const db = this.dbs.get(namespace);
-    if (!db) throw new Error(`Namespace "${namespace}" is not open. Index something first.`);
-    return db;
+    const entry = this.dbs.get(namespace);
+    if (!entry) throw new Error(`Namespace "${namespace}" is not open. Index something first.`);
+    return entry.db;
   }
 
   list(): string[] {
@@ -169,14 +280,14 @@ export class NamespaceStore {
    */
   openStatsSnapshot(): Record<string, { countLive: number; dim: number }> {
     const out: Record<string, { countLive: number; dim: number }> = {};
-    for (const [ns, db] of this.dbs.entries()) {
-      out[ns] = { countLive: db.countLive(), dim: db.dim() };
+    for (const [ns, entry] of this.dbs.entries()) {
+      out[ns] = { countLive: entry.db.countLive(), dim: entry.db.dim() };
     }
     return out;
   }
 
   closeAll(): void {
-    for (const db of this.dbs.values()) db.close();
+    for (const entry of this.dbs.values()) entry.db.close();
     this.dbs.clear();
   }
 }
