@@ -74,6 +74,16 @@ extern "C"
      * Returns 0 on success, -1 on invalid dtype. */
     int logosdb_options_set_dtype(logosdb_options_t* opts, int dtype);
 
+    /* Maximum stored text bytes per row. 0 = unlimited (default). Not persisted;
+     * pass the same value on every open. Oversize puts/updates/batch rows fail
+     * before any write for that row. */
+    void logosdb_options_set_max_text(logosdb_options_t* opts, size_t max_bytes);
+
+    /* When non-zero, take an exclusive filesystem lock on the database directory
+     * for the lifetime of the handle (default off). A second opener with this
+     * option set fails with a clear error. No lock when off (current behavior). */
+    void logosdb_options_set_exclusive(logosdb_options_t* opts, int exclusive);
+
     /* ── Lifecycle ─────────────────────────────────────────────────────── */
 
     logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** errptr);
@@ -391,9 +401,11 @@ struct Options
     size_t max_capacity = 0;
     int ef_construction = 200;
     int M = 16;
-    int ef_search = 1600; /* 1 .. LOGOSDB_EF_SEARCH_MAX; out-of-range fails at open */
+    int ef_search = 1600;              /* 1 .. LOGOSDB_EF_SEARCH_MAX; out-of-range fails at open */
     int distance = LOGOSDB_DIST_IP;    /* IP, COSINE, or L2 */
     int dtype = LOGOSDB_DTYPE_FLOAT32; /* FLOAT32, FLOAT16, or INT8 */
+    size_t max_text = 0;               /* 0 = unlimited */
+    int exclusive = 0;                 /* non-zero = exclusive directory lock */
 };
 
 /* score: COSINE [-1,1], IP raw dot product, L2 = 1/(1+distance) in (0,1] */
@@ -433,6 +445,10 @@ class DB
             logosdb_options_set_ef_search(o, opts.ef_search);
         logosdb_options_set_distance(o, opts.distance);
         logosdb_options_set_dtype(o, opts.dtype);
+        if (opts.max_text > 0)
+            logosdb_options_set_max_text(o, opts.max_text);
+        if (opts.exclusive)
+            logosdb_options_set_exclusive(o, opts.exclusive);
         char* err = nullptr;
         db_ = logosdb_open(path.c_str(), o, &err);
         logosdb_options_destroy(o);

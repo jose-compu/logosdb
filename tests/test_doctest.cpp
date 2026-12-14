@@ -6,6 +6,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -2302,6 +2303,130 @@ TEST_SUITE("search_primitives")
         CHECK(big_top != nullptr);
         logosdb_result_free(big_top);
 
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("max_text rejects oversize and accepts at limit")
+    {
+        std::string path = tmp_path("logosdb_test_max_text");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+        constexpr size_t kMax = 8;
+        char* err = nullptr;
+        logosdb_options_t* o = logosdb_options_create();
+        logosdb_options_set_dim(o, dim);
+        logosdb_options_set_max_text(o, kMax);
+        logosdb_t* db = logosdb_open(path.c_str(), o, &err);
+        logosdb_options_destroy(o);
+        REQUIRE(db != nullptr);
+
+        auto v = unit_vec(dim, 88001);
+        std::string at_limit(kMax, 'a');
+        std::string too_long(kMax + 1, 'b');
+
+        uint64_t ok_id = logosdb_put(db, v.data(), dim, at_limit.c_str(), nullptr, &err);
+        REQUIRE(ok_id != UINT64_MAX);
+
+        uint64_t bad_id = logosdb_put(db, v.data(), dim, too_long.c_str(), nullptr, &err);
+        CHECK(bad_id == UINT64_MAX);
+        REQUIRE(err != nullptr);
+        CHECK(std::string(err).find("max_text") != std::string::npos);
+        free(err);
+        err = nullptr;
+
+        CHECK(logosdb_count(db) == 1);
+
+        logosdb_close(db);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("default open: two processes can open the same directory")
+    {
+        std::string path = tmp_path("logosdb_test_dual_open");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+
+        pid_t child = fork();
+        REQUIRE(child >= 0);
+
+        if (child == 0)
+        {
+            char* err = nullptr;
+            logosdb_options_t* o = logosdb_options_create();
+            logosdb_options_set_dim(o, dim);
+            logosdb_t* db = logosdb_open(path.c_str(), o, &err);
+            logosdb_options_destroy(o);
+            if (!db)
+            {
+                if (err)
+                    free(err);
+                _exit(1);
+            }
+            logosdb_close(db);
+            _exit(0);
+        }
+
+        char* err = nullptr;
+        logosdb_options_t* o = logosdb_options_create();
+        logosdb_options_set_dim(o, dim);
+        logosdb_t* parent_db = logosdb_open(path.c_str(), o, &err);
+        logosdb_options_destroy(o);
+        REQUIRE(parent_db != nullptr);
+
+        int status = 0;
+        REQUIRE(waitpid(child, &status, 0) == child);
+        CHECK(WIFEXITED(status));
+        CHECK(WEXITSTATUS(status) == 0);
+
+        logosdb_close(parent_db);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("exclusive open: second process fails")
+    {
+        std::string path = tmp_path("logosdb_test_exclusive");
+        std::filesystem::remove_all(path);
+        const int dim = 4;
+
+        char* err = nullptr;
+        logosdb_options_t* o = logosdb_options_create();
+        logosdb_options_set_dim(o, dim);
+        logosdb_options_set_exclusive(o, 1);
+        logosdb_t* parent_db = logosdb_open(path.c_str(), o, &err);
+        logosdb_options_destroy(o);
+        REQUIRE(parent_db != nullptr);
+
+        pid_t child = fork();
+        REQUIRE(child >= 0);
+
+        if (child == 0)
+        {
+            char* cerr = nullptr;
+            logosdb_options_t* co = logosdb_options_create();
+            logosdb_options_set_dim(co, dim);
+            logosdb_options_set_exclusive(co, 1);
+            logosdb_t* db = logosdb_open(path.c_str(), co, &cerr);
+            logosdb_options_destroy(co);
+            if (db)
+            {
+                logosdb_close(db);
+                _exit(0);
+            }
+            if (cerr)
+            {
+                bool locked = std::string(cerr).find("locked") != std::string::npos;
+                free(cerr);
+                _exit(locked ? 0 : 2);
+            }
+            _exit(3);
+        }
+
+        int status = 0;
+        REQUIRE(waitpid(child, &status, 0) == child);
+        CHECK(WIFEXITED(status));
+        CHECK(WEXITSTATUS(status) == 0);
+
+        logosdb_close(parent_db);
         std::filesystem::remove_all(path);
     }
 

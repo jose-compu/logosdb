@@ -1,6 +1,11 @@
 logosdb change log
 ==================
 
+1.11.0  (unreleased) — hardening
+---------------------------------
+
+  * **#168 — Optional `max_text` and exclusive flock.** `logosdb_options_set_max_text` (0 = unlimited) and `logosdb_options_set_exclusive` (default off). Lock file: `logosdb.lock` in the database directory. No on-disk format change.
+
 1.10.0  (2026-12-14) — core / PyPI / npm `logosdb`
 --------------------------------------------------
 

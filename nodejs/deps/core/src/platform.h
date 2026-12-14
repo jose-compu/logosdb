@@ -60,6 +60,19 @@ size_t mmap_commit(MappedFile& map, size_t file_size);  // Returns actual commit
 // String utilities
 char* string_duplicate(const char* str);
 
+// Optional inter-process exclusive lock (POSIX flock / Windows LockFileEx).
+struct ExclusiveFileLock
+{
+#ifdef LOGOSDB_WINDOWS
+    void* handle = nullptr;
+#else
+    int fd = -1;
+#endif
+};
+
+bool exclusive_file_lock_open(const std::string& lock_path, ExclusiveFileLock& out, std::string& err);
+void exclusive_file_lock_release(ExclusiveFileLock& lock);
+
 // Platform-specific wrapper macros
 #ifdef _WIN32
 inline bool file_truncate(int fd, size_t size)

@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #include <io.h>
 #else
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -336,6 +337,70 @@ size_t mmap_commit(MappedFile& map, size_t file_size)
 }
 
 #endif
+
+bool exclusive_file_lock_open(const std::string& lock_path, ExclusiveFileLock& out, std::string& err)
+{
+    out = {};
+#ifdef LOGOSDB_WINDOWS
+    HANDLE h = CreateFileA(lock_path.c_str(),
+                           GENERIC_READ | GENERIC_WRITE,
+                           0,
+                           nullptr,
+                           OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL,
+                           nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        err = "exclusive lock: CreateFile failed: " + std::to_string(GetLastError());
+        return false;
+    }
+    OVERLAPPED ov{};
+    if (!LockFileEx(
+            h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &ov))
+    {
+        err = "exclusive lock: database directory is locked by another process";
+        CloseHandle(h);
+        return false;
+    }
+    out.handle = h;
+    return true;
+#else
+    int fd = open(lock_path.c_str(), O_RDWR | O_CREAT, 0600);
+    if (fd < 0)
+    {
+        err = std::string("exclusive lock: open: ") + strerror(errno);
+        return false;
+    }
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0)
+    {
+        err = "exclusive lock: database directory is locked by another process";
+        close(fd);
+        return false;
+    }
+    out.fd = fd;
+    return true;
+#endif
+}
+
+void exclusive_file_lock_release(ExclusiveFileLock& lock)
+{
+#ifdef LOGOSDB_WINDOWS
+    if (lock.handle && lock.handle != INVALID_HANDLE_VALUE)
+    {
+        OVERLAPPED ov{};
+        UnlockFileEx(static_cast<HANDLE>(lock.handle), 0, MAXDWORD, MAXDWORD, &ov);
+        CloseHandle(static_cast<HANDLE>(lock.handle));
+        lock.handle = nullptr;
+    }
+#else
+    if (lock.fd >= 0)
+    {
+        flock(lock.fd, LOCK_UN);
+        close(lock.fd);
+        lock.fd = -1;
+    }
+#endif
+}
 
 }  // namespace platform
 }  // namespace internal

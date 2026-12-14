@@ -1,4 +1,5 @@
 #include "hnsw_index.h"
+#include "line_parse.h"
 #include "metadata.h"
 #include "platform.h"
 #include "storage.h"
@@ -50,6 +51,8 @@ struct logosdb_t
     std::atomic<uint64_t> st_update_fail{0};
     std::atomic<uint64_t> st_sync{0};
     int ef_search = 1600;
+    size_t max_text = 0;
+    platform::ExclusiveFileLock exclusive_lock{};
 };
 
 struct logosdb_options_t
@@ -62,6 +65,8 @@ struct logosdb_options_t
     int ef_search = 1600;
     int distance = 0; /* LOGOSDB_DIST_IP default */
     int dtype = 0;    /* LOGOSDB_DTYPE_FLOAT32 default */
+    size_t max_text = 0;
+    int exclusive = 0;
 };
 
 struct logosdb_search_result_t
@@ -168,6 +173,43 @@ int logosdb_options_set_dtype(logosdb_options_t* o, int dtype)
     return 0;
 }
 
+void logosdb_options_set_max_text(logosdb_options_t* o, size_t max_bytes)
+{
+    if (o)
+        o->max_text = max_bytes;
+}
+
+void logosdb_options_set_exclusive(logosdb_options_t* o, int exclusive)
+{
+    if (o)
+        o->exclusive = exclusive ? 1 : 0;
+}
+
+static size_t text_byte_length(const char* text)
+{
+    return text ? std::strlen(text) : 0;
+}
+
+static bool text_exceeds_max_text(size_t max_text, const char* text, std::string& err)
+{
+    if (max_text == 0)
+        return false;
+    if (text_byte_length(text) > max_text)
+    {
+        err = "text exceeds max_text limit";
+        return true;
+    }
+    return false;
+}
+
+static void destroy_db(logosdb_t* db)
+{
+    if (!db)
+        return;
+    platform::exclusive_file_lock_release(db->exclusive_lock);
+    delete db;
+}
+
 /* ── Lifecycle ─────────────────────────────────────────────────────── */
 
 logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** errptr)
@@ -186,8 +228,23 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
 
     std::filesystem::create_directories(path);
 
+    platform::ExclusiveFileLock ex_lock;
+    if (opts->exclusive)
+    {
+        std::string lock_err;
+        std::string lock_path = std::string(path) + "/logosdb.lock";
+        if (!platform::exclusive_file_lock_open(lock_path, ex_lock, lock_err))
+        {
+            set_err(errptr, lock_err);
+            return nullptr;
+        }
+    }
+
     auto db = new logosdb_t();
     db->dim = opts->dim;
+    db->max_text = opts->max_text;
+    db->exclusive_lock = ex_lock;
+    ex_lock = {};
     std::string err;
 
     std::string vec_path = std::string(path) + "/vectors.bin";
@@ -199,13 +256,13 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     if (!db->vectors.open(vec_path, opts->dim, dtype, err))
     {
         set_err(errptr, err);
-        delete db;
+        destroy_db(db);
         return nullptr;
     }
     if (!db->meta.open(meta_path, err))
     {
         set_err(errptr, err);
-        delete db;
+        destroy_db(db);
         return nullptr;
     }
 
@@ -223,7 +280,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     if (!db->index.open(idx_path, hp, err))
     {
         set_err(errptr, err);
-        delete db;
+        destroy_db(db);
         return nullptr;
     }
     db->ef_search = opts->ef_search;
@@ -232,7 +289,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     if (!db->wal.open(wal_path, err))
     {
         set_err(errptr, err);
-        delete db;
+        destroy_db(db);
         return nullptr;
     }
 
@@ -272,7 +329,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     if (replayed < 0)
     {
         set_err(errptr, "wal replay: " + err);
-        delete db;
+        destroy_db(db);
         return nullptr;
     }
 
@@ -289,7 +346,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
             if (!db->index.add(i, float32_row.data(), err))
             {
                 set_err(errptr, "backfill index: " + err);
-                delete db;
+                destroy_db(db);
                 return nullptr;
             }
         }
@@ -310,7 +367,7 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         if (!db->index.mark_deleted(id, err))
         {
             set_err(errptr, "replay tombstone: " + err);
-            delete db;
+            destroy_db(db);
             return nullptr;
         }
     }
@@ -334,6 +391,7 @@ void logosdb_close(logosdb_t* db)
     db->vectors.sync(err);
     db->meta.sync(err);
     db->wal.close();
+    platform::exclusive_file_lock_release(db->exclusive_lock);
     delete db;
 }
 
@@ -393,8 +451,15 @@ uint64_t logosdb_put(logosdb_t* db,
         return UINT64_MAX;
     }
 
-    std::lock_guard<std::mutex> lock(db->mu);
     std::string err;
+    if (text_exceeds_max_text(db->max_text, text, err))
+    {
+        set_err(errptr, err);
+        db->st_put_fail.fetch_add(1, std::memory_order_relaxed);
+        return UINT64_MAX;
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
 
     if (!db->index.reserve(1, err))
     {
@@ -494,6 +559,20 @@ int logosdb_put_batch(logosdb_t* db,
     }
     if (chunk > n)
         chunk = n;
+
+    if (db->max_text > 0 && texts)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            std::string terr;
+            if (text_exceeds_max_text(db->max_text, texts[i], terr))
+            {
+                set_err(errptr, terr);
+                db->st_put_batch_fail.fetch_add(1, std::memory_order_relaxed);
+                return -1;
+            }
+        }
+    }
 
     std::lock_guard<std::mutex> lock(db->mu);
     std::string err;
@@ -677,6 +756,13 @@ uint64_t logosdb_update(logosdb_t* db,
     if (db->meta.is_deleted(id))
     {
         set_err(errptr, "update: id already deleted");
+        db->st_update_fail.fetch_add(1, std::memory_order_relaxed);
+        return UINT64_MAX;
+    }
+
+    if (text_exceeds_max_text(db->max_text, text, err))
+    {
+        set_err(errptr, err);
         db->st_update_fail.fetch_add(1, std::memory_order_relaxed);
         return UINT64_MAX;
     }
@@ -2242,7 +2328,6 @@ int logosdb_import_ndjson(logosdb_t* db,
 
     std::string line;
     int n_in_chunk = 0;
-    std::vector<float> vec_buf;
     while (std::getline(f, line))
     {
         if (line.empty())
@@ -2253,31 +2338,15 @@ int logosdb_import_ndjson(logosdb_t* db,
         if (line.empty())
             continue;
 
-        nlohmann::json j;
-        try
+        NdjsonLine parsed = parse_ndjson_line(line, dim);
+        if (!parsed.ok)
         {
-            j = nlohmann::json::parse(line);
-        }
-        catch (const std::exception& e)
-        {
-            set_err(errptr, std::string("import_ndjson: parse error at line: ") + e.what());
+            set_err(errptr, std::string("import_ndjson: ") + parsed.error);
             return -1;
         }
-        if (!j.contains("vector") || !j["vector"].is_string())
-        {
-            set_err(errptr, "import_ndjson: missing or non-string 'vector' field");
-            return -1;
-        }
-        std::string b64 = j["vector"].get<std::string>();
-        std::string ebuf;
-        if (!base64_decode_floats(b64, dim, vec_buf, ebuf))
-        {
-            set_err(errptr, std::string("import_ndjson: ") + ebuf);
-            return -1;
-        }
-        chunk_vecs.insert(chunk_vecs.end(), vec_buf.begin(), vec_buf.end());
-        chunk_texts.push_back(j.value("text", std::string{}));
-        chunk_ts.push_back(j.value("timestamp", std::string{}));
+        chunk_vecs.insert(chunk_vecs.end(), parsed.vector.begin(), parsed.vector.end());
+        chunk_texts.push_back(std::move(parsed.text));
+        chunk_ts.push_back(std::move(parsed.timestamp));
         ++n_in_chunk;
 
         if (n_in_chunk >= chunk_size)
