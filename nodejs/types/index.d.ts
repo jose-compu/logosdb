@@ -51,6 +51,10 @@ export interface DBOptions {
   distance?: number;
   /** On-disk storage dtype (default: DTYPE_FLOAT32) */
   dtype?: number;
+  /** Max stored text bytes per row (0 = unlimited) */
+  maxText?: number;
+  /** Exclusive directory lock for this process (default: false) */
+  exclusive?: boolean;
 }
 
 /**

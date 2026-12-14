@@ -659,6 +659,16 @@ describe('LogosDB Node.js', function() {
       db.close();
     });
 
+    it('enforces maxText at open', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 4, maxText: 4 });
+      const v = [1, 0, 0, 0];
+      db.put(v, '1234');
+      assert.throws(() => db.put(v, '12345'), /max_text/);
+      assert.strictEqual(db.count(), 1);
+      db.close();
+    });
+
     it('rejects efSearch above 4096 at open and caps searchTsRange candidateK', () => {
       dbPath = createTempDir();
       assert.throws(() => new DB(dbPath, { dim: 4, efSearch: 4097 }), /4096/);

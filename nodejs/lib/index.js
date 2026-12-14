@@ -52,6 +52,8 @@ class DB {
    * @param {number} [options.efSearch=1600] - HNSW search parameter (1..4096; out-of-range throws)
    * @param {number} [options.distance=DIST_IP] - Distance metric (DIST_IP, DIST_COSINE, DIST_L2)
    * @param {number} [options.dtype=DTYPE_FLOAT32] - On-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, DTYPE_INT8)
+   * @param {number} [options.maxText=0] - Max stored text bytes per row (0 = unlimited)
+   * @param {boolean} [options.exclusive=false] - Exclusive directory lock
    */
   constructor(path, options = {}) {
     this._db = new bindings.DB(path, options);

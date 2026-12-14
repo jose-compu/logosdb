@@ -109,7 +109,9 @@ PYBIND11_MODULE(_core, m)
                     int M,
                     int ef_search,
                     int distance,
-                    int dtype)
+                    int dtype,
+                    size_t max_text,
+                    bool exclusive)
                  {
                      logosdb::Options o;
                      o.dim = dim;
@@ -120,6 +122,8 @@ PYBIND11_MODULE(_core, m)
                      o.ef_search = ef_search;
                      o.distance = distance;
                      o.dtype = dtype;
+                     o.max_text = max_text;
+                     o.exclusive = exclusive ? 1 : 0;
                      return std::make_unique<logosdb::DB>(path, o);
                  }),
              py::arg("path"),
@@ -131,6 +135,8 @@ PYBIND11_MODULE(_core, m)
              py::arg("ef_search") = 1600,
              py::arg("distance") = LOGOSDB_DIST_IP,
              py::arg("dtype") = LOGOSDB_DTYPE_FLOAT32,
+             py::arg("max_text") = 0,
+             py::arg("exclusive") = false,
              R"doc(Open or create a database at `path`.
 
 Args:
@@ -144,6 +150,8 @@ Args:
     distance: distance metric (DIST_IP, DIST_COSINE, or DIST_L2; default DIST_IP).
     dtype: on-disk storage (DTYPE_FLOAT32, DTYPE_FLOAT16, or DTYPE_INT8; default DTYPE_FLOAT32).
            Must match when reopening an existing database.
+    max_text: max stored text bytes per row (0 = unlimited).
+    exclusive: when True, block a second process from opening this directory.
 )doc")
 
         .def(

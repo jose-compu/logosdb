@@ -517,6 +517,8 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         int ef_search = 1600;
         int distance = 0;  // LOGOSDB_DIST_IP
         int dtype = LOGOSDB_DTYPE_FLOAT32;
+        size_t max_text = 0;
+        int exclusive = 0;
 
         // Parse options object if provided
         if (info.Length() > 1 && info[1].IsObject())
@@ -557,6 +559,15 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             {
                 dtype = options.Get("dtype").As<Napi::Number>().Int32Value();
             }
+            if (options.Has("maxText"))
+            {
+                max_text =
+                    static_cast<size_t>(options.Get("maxText").As<Napi::Number>().Int64Value());
+            }
+            if (options.Has("exclusive") && options.Get("exclusive").As<Napi::Boolean>().Value())
+            {
+                exclusive = 1;
+            }
         }
 
         // Create options
@@ -574,6 +585,8 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             throw Napi::TypeError::New(
                 env, "Invalid dtype (use DTYPE_FLOAT32, DTYPE_FLOAT16, or DTYPE_INT8)");
         }
+        logosdb_options_set_max_text(opts, max_text);
+        logosdb_options_set_exclusive(opts, exclusive);
 
         char* err = nullptr;
         db_ = logosdb_open(path.c_str(), opts, &err);
