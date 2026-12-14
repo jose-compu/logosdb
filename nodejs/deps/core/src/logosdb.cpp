@@ -797,10 +797,8 @@ static bool ef_in_capped_range(int ef)
     return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
 }
 
-static bool resolve_effective_ef(const logosdb_t* db,
-                                 const logosdb_id_filter_t* f,
-                                 int* out_ef,
-                                 char** errptr)
+static bool
+resolve_effective_ef(const logosdb_t* db, const logosdb_id_filter_t* f, int* out_ef, char** errptr)
 {
     int ef = db ? db->ef_search : 1600;
     if (f && f->ef_search != 0)
@@ -819,7 +817,8 @@ struct ScopedQueryEf
     logosdb_t* db;
     int restore_ef;
     ScopedQueryEf(logosdb_t* database, int effective_ef)
-        : db(database), restore_ef(database->ef_search)
+        : db(database),
+          restore_ef(database->ef_search)
     {
         db->index.set_ef(effective_ef);
     }
@@ -1759,14 +1758,19 @@ static bool peek_index_distance_metric(const std::string& meta_path, int& distan
     return true;
 }
 
-void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
+int logosdb_stats_ex(const logosdb_t* db, logosdb_stats_t* out, size_t out_bytes)
 {
-    if (!db || !out)
-        return;
-    *out = logosdb_stats_t{};
-    out->rows_total = db->vectors.n_rows();
-    out->tombstones = db->meta.deleted_count();
-    out->rows_live = out->rows_total >= out->tombstones ? out->rows_total - out->tombstones : 0;
+    if (!db || !out || out_bytes == 0)
+        return -1;
+    std::memset(out, 0, out_bytes < sizeof(*out) ? out_bytes : sizeof(*out));
+
+    const uint64_t rows_total = db->vectors.n_rows();
+    const uint64_t tombstones = db->meta.deleted_count();
+    const uint64_t rows_live = rows_total >= tombstones ? rows_total - tombstones : 0;
+
+    out->rows_total = rows_total;
+    out->tombstones = tombstones;
+    out->rows_live = rows_live;
     out->index_elements = db->index.count();
     out->wal_pending = db->wal.pending_count();
     out->distance_metric = db->distance;
@@ -1784,7 +1788,36 @@ void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
     out->update_success = db->st_update_ok.load(std::memory_order_relaxed);
     out->update_failed = db->st_update_fail.load(std::memory_order_relaxed);
     out->sync_calls = db->st_sync.load(std::memory_order_relaxed);
-    out->ef_search = db->ef_search;
+
+    if (out_bytes <= LOGOSDB_STATS_V1_BYTES)
+        return 0;
+
+    const double tombstone_ratio =
+        rows_total > 0 ? static_cast<double>(tombstones) / static_cast<double>(rows_total) : 0.0;
+
+    if (out_bytes >= offsetof(logosdb_stats_t, index_capacity) + sizeof(out->index_capacity))
+        out->index_capacity = db->index.max_elements();
+    if (out_bytes >= offsetof(logosdb_stats_t, max_capacity) + sizeof(out->max_capacity))
+        out->max_capacity = db->max_capacity;
+    if (out_bytes >= offsetof(logosdb_stats_t, grow_events) + sizeof(out->grow_events))
+        out->grow_events = db->index.grow_events();
+    if (out_bytes >= offsetof(logosdb_stats_t, last_grow_ms) + sizeof(out->last_grow_ms))
+        out->last_grow_ms = db->index.last_grow_ms();
+    if (out_bytes >= offsetof(logosdb_stats_t, tombstone_ratio) + sizeof(out->tombstone_ratio))
+        out->tombstone_ratio = tombstone_ratio;
+    if (out_bytes >= offsetof(logosdb_stats_t, compact_hint) + sizeof(out->compact_hint))
+        out->compact_hint = tombstone_ratio > 0.3 ? 1 : 0;
+    if (out_bytes >= offsetof(logosdb_stats_t, ef_search) + sizeof(out->ef_search))
+        out->ef_search = db->ef_search;
+
+    return 0;
+}
+
+void logosdb_stats(const logosdb_t* db, logosdb_stats_t* out)
+{
+    if (!db || !out)
+        return;
+    (void)logosdb_stats_ex(db, out, sizeof(logosdb_stats_t));
 }
 
 int logosdb_compact(const char* src_path, const char* dst_path, char** errptr)

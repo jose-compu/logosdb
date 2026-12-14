@@ -2,6 +2,7 @@
 
 #include <hnswlib/hnswlib/hnswlib.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
@@ -232,6 +233,7 @@ bool HnswIndex::reserve(size_t additional, std::string& err)
             err = "hnsw capacity cap exceeded";
             return false;
         }
+        const auto t0 = std::chrono::steady_clock::now();
         try
         {
             impl_->alg->resizeIndex(next);
@@ -241,9 +243,24 @@ bool HnswIndex::reserve(size_t additional, std::string& err)
             err = std::string("hnsw resize: ") + e.what();
             return false;
         }
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - t0)
+                            .count();
+        last_grow_ms_.store(static_cast<uint64_t>(ms), std::memory_order_relaxed);
+        grow_events_.fetch_add(1, std::memory_order_relaxed);
         cap = next;
     }
     return true;
+}
+
+uint64_t HnswIndex::grow_events() const
+{
+    return grow_events_.load(std::memory_order_relaxed);
+}
+
+uint64_t HnswIndex::last_grow_ms() const
+{
+    return last_grow_ms_.load(std::memory_order_relaxed);
 }
 
 bool HnswIndex::add(uint64_t label, const float* vec, std::string& err)

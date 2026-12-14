@@ -659,6 +659,17 @@ describe('LogosDB Node.js', function() {
       db.close();
     });
 
+    it('stats reports capacity growth and tombstones', () => {
+      dbPath = createTempDir();
+      const db = new DB(dbPath, { dim: 4, maxElements: 16 });
+      for (let i = 0; i < 65; i++) db.put(randomUnitVector(4, 800 + i));
+      const s = db.stats();
+      assert.strictEqual(s.grow_events, 3);
+      assert.strictEqual(s.index_capacity, db.indexCapacity());
+      assert.strictEqual(s.index_capacity, 128);
+      db.close();
+    });
+
     it('searchAsync supports efSearch filter options', async () => {
       dbPath = createTempDir();
       const db = new DB(dbPath, { dim: 8, maxElements: 64 });

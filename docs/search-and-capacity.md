@@ -44,6 +44,7 @@ When a batch row has fewer than `k` hits (for example after `min_score` filterin
 - `max_elements` — initial HNSW slot count (default 1,000,000); doubles under the DB mutex when full.
 - `max_capacity` — optional hard cap (`0` means no cap); **not** stored on disk.
 - `index_capacity()` / `indexCapacity()` — current slot count (may be larger than `count()` because of tombstones and growth).
+- `stats()` / `stats.index_capacity` — same value as `index_capacity()` without a second call; also reports `grow_events`, `max_capacity`, `tombstone_ratio`, and `compact_hint` (when `tombstone_ratio` > 0.3, compaction may reclaim space — nothing runs automatically).
 - `update` marks the old id deleted and inserts a new row, so `count()` grows until `compact(src, dst)` copies only live rows.
 
 ## Runnable examples

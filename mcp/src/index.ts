@@ -352,7 +352,7 @@ const TOOLS: Tool[] = [
   {
     name: 'logosdb_info',
     description:
-      'Return statistics for a namespace: total entries, live entries, vector dimension.',
+      'Return statistics for a namespace: counts, dimension, HNSW capacity/growth, tombstone_ratio, compact_hint, and operation counters (same keys as DB.stats()).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -917,12 +917,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
         // Open with placeholder dim; LogosDB restores dim from its header
         const db = store.open(namespace, embCfg.dim);
+        const stats = db.stats();
         return ok({
           namespace,
           count: db.count(),
           countLive: db.countLive(),
           dim: db.dim(),
           path: nsPath,
+          stats,
         });
       }
 

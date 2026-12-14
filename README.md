@@ -628,7 +628,20 @@ Full API notes: [nodejs/README.md](nodejs/README.md).
 
 ## `sync()`, `stats()`, and `compact(src, dst)` (1.3.0)
 
-`sync()` flushes the WAL, persists the HNSW index, and fsyncs vector and metadata files — use before backups. `stats()` returns the same counter keys as Python `DB.stats()`. `compact(src, dst)` copies **live** rows into an **empty** `dst` directory and drops tombstones; close open handles on `src` first.
+`sync()` flushes the WAL, persists the HNSW index, and fsyncs vector and metadata files — use before backups. `stats()` returns operation counters and store health (Python `DB.stats()` / Node `db.stats()` / CLI `logosdb stats` / MCP `logosdb_info` → `stats`). `compact(src, dst)` copies **live** rows into an **empty** `dst` directory and drops tombstones; close open handles on `src` first.
+
+| Key | Meaning |
+|-----|---------|
+| `rows_total`, `rows_live`, `tombstones`, `index_elements`, `wal_pending` | Store size and index occupancy |
+| `distance_metric`, `storage_dtype`, `ef_search` | Open-time / runtime tuning |
+| `put_*`, `search_*`, `delete_*`, `update_*`, `sync_calls` | Operation counters since open |
+| `index_capacity` | Current HNSW slot count (matches `index_capacity()`) |
+| `max_capacity` | Hard cap from open options (`0` = none) |
+| `grow_events`, `last_grow_ms` | Auto-resize count and duration of the last resize |
+| `tombstone_ratio` | `tombstones / rows_total` |
+| `compact_hint` | `true` when `tombstone_ratio` > 0.3 — consider `compact` (rule of thumb only) |
+
+C callers that allocate a smaller buffer use `logosdb_stats_ex(db, out, out_bytes)`; pass `LOGOSDB_STATS_V1_BYTES` for every field, or `LOGOSDB_STATS_V0_BYTES` for the original counter layout only.
 
 ```javascript
 const { DB, DIST_COSINE, compact } = require('logosdb');
