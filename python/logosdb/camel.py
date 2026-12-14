@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_collection_name, validate_metadata, validate_user_text
 
 
 class LogosDBVectorMemory:
@@ -29,7 +30,7 @@ class LogosDBVectorMemory:
     ) -> None:
         self._uri = uri
         self._dim = dim
-        self._collection = collection
+        self._collection = validate_collection_name(collection)
         self._db = DB(
             path=uri,
             dim=dim,
@@ -58,7 +59,8 @@ class LogosDBVectorMemory:
         vec = np.asarray(vector, dtype=np.float32)
         if vec.ndim != 1 or vec.shape[0] != self._dim:
             raise ValueError(f"expected vector dim={self._dim}, got {vec.shape}")
-        ts = str((metadata or {}).get("timestamp", ""))
+        text = validate_user_text(text)
+        ts = validate_metadata(str((metadata or {}).get("timestamp", ""))) or ""
         return int(self._db.put(vec, text=text, timestamp=ts))
 
     def add_many(

@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_metadata, validate_texts_batch, validate_user_text
 
 
 class HuggingFaceVectorStore:
@@ -70,6 +71,7 @@ class HuggingFaceVectorStore:
     ) -> List[int]:
         if not texts:
             return []
+        texts = validate_texts_batch(texts)
         embeddings = self._request_embeddings(texts)
         if len(embeddings) != len(texts):
             raise RuntimeError("huggingface embeddings count mismatch")
@@ -81,7 +83,8 @@ class HuggingFaceVectorStore:
                 raise ValueError(f"expected embedding dim={self._dim}, got {vec.shape}")
             ts = ""
             if metadatas and i < len(metadatas):
-                ts = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts_raw = str(metadatas[i].get("timestamp", "")) if metadatas[i] else ""
+                ts = validate_metadata(ts_raw) or ""
             rid = self._db.put(vec, text=text, timestamp=ts)
             ids.append(int(rid))
         return ids
@@ -89,6 +92,7 @@ class HuggingFaceVectorStore:
     def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
         if top_k <= 0:
             return []
+        query = validate_user_text(query, label="query")
         q = self._request_embeddings([query])[0]
         qvec = np.asarray(q, dtype=np.float32)
         if qvec.shape[0] != self._dim:

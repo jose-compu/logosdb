@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Union
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_metadata, validate_user_text
 
 # Haystack imports with graceful fallback
 try:
@@ -180,8 +181,9 @@ class LogosDBDocumentStore(DocumentStore):
             embedding = np.array(doc.embedding, dtype=np.float32)
 
             # Get content and metadata
-            text = doc.content or ""
-            timestamp = doc.meta.get("timestamp", "") if doc.meta else ""
+            text = validate_user_text(doc.content or "")
+            ts_raw = doc.meta.get("timestamp", "") if doc.meta else ""
+            timestamp = validate_metadata(str(ts_raw)) or ""
 
             # Insert into LogosDB
             row_id = self._db.put(

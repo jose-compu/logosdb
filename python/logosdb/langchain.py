@@ -46,6 +46,7 @@ except ImportError:
         pass
 
 from ._core import DB, DIST_COSINE
+from ._safety import validate_metadata, validate_user_text
 
 
 class LogosDBVectorStore(VectorStore):
@@ -146,7 +147,8 @@ class LogosDBVectorStore(VectorStore):
             doc_id = str(uuid.uuid4())
 
             # Extract timestamp from metadata if present
-            timestamp = metadata.get("timestamp", "")
+            timestamp = validate_metadata(str(metadata.get("timestamp", ""))) or ""
+            text = validate_user_text(text)
 
             # Insert into LogosDB
             row_id = self._db.put(

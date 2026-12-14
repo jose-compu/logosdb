@@ -37,6 +37,12 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from ._core import DB, DIST_COSINE
+from ._safety import (
+    join_under_root,
+    validate_metadata,
+    validate_namespace,
+    validate_user_text,
+)
 
 
 try:
@@ -94,7 +100,7 @@ class LogosDBVectorStore(VectorStoreBase):
                 "mem0ai is required. Install with: pip install 'logosdb[mem0]'"
             )
         self._root = uri
-        self._default_col = collection_name
+        self._default_col = validate_namespace(collection_name, label="collection")
         self._dim = dim
         self._distance = distance
         self._max_elements = max_elements
@@ -110,9 +116,10 @@ class LogosDBVectorStore(VectorStoreBase):
     # ── Internal helpers ───────────────────────────────────────────────────
 
     def _col_path(self, name: str) -> str:
-        return os.path.join(self._root, name)
+        return join_under_root(self._root, name)
 
     def _open(self, name: str) -> DB:
+        validate_namespace(name, label="collection")
         if name not in self._dbs:
             path = self._col_path(name)
             os.makedirs(path, exist_ok=True)
@@ -129,7 +136,8 @@ class LogosDBVectorStore(VectorStoreBase):
         return self._dbs[name]
 
     def _resolve_name(self, name: Optional[str]) -> str:
-        return name if name else self._default_col
+        resolved = name if name else self._default_col
+        return validate_namespace(resolved, label="collection")
 
     # ── VectorStoreBase interface ──────────────────────────────────────────
 
@@ -160,7 +168,8 @@ class LogosDBVectorStore(VectorStoreBase):
 
         for ext_id, vec_list, payload in zip(ids, vectors, payloads):
             vec = np.asarray(vec_list, dtype=np.float32)
-            text = str(payload.get("data", payload.get("text", "")))
+            raw_text = str(payload.get("data", payload.get("text", "")))
+            text = validate_user_text(raw_text, label="text") if raw_text else ""
             ts = str(payload.get("created_at", ""))
             row_id = int(db.put(vec, text=text, timestamp=ts))
             id_map[row_id] = ext_id
@@ -214,8 +223,9 @@ class LogosDBVectorStore(VectorStoreBase):
 
         vec_list = vector if vector is not None else db.raw_vectors()[row_id].tolist()
         vec = np.asarray(vec_list, dtype=np.float32)
-        text = str((payload or {}).get("data", ""))
-        ts = str((payload or {}).get("created_at", ""))
+        raw_text = str((payload or {}).get("data", ""))
+        text = validate_user_text(raw_text, label="text") if raw_text else ""
+        ts = validate_metadata(str((payload or {}).get("created_at", ""))) or ""
         new_row_id = int(db.update(row_id, vec, text=text, timestamp=ts))
         del id_map[row_id]
         id_map[new_row_id] = vector_id
