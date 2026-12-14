@@ -57,6 +57,15 @@ export interface DBOptions {
   exclusive?: boolean;
   /** HNSW construction RNG seed (default: 100; new index only) */
   randomSeed?: number;
+  /** Optional Neuralese producer tag (writes producer.json on create) */
+  producer?: Producer;
+}
+
+export interface Producer {
+  modelId: string;
+  point: string;
+  dim?: number;
+  dtype?: number;
 }
 
 /**
@@ -129,6 +138,12 @@ export class DB {
    * @returns Assigned row ID
    */
   put(embedding: FloatVector, text?: string, timestamp?: string): number;
+
+  /** Return stored producer tag or null. */
+  producer(): Producer | null;
+
+  /** Throw when producer does not match this database. */
+  checkProducer(producer: Producer): void;
 
   /**
    * Batch-insert N vectors with a single WAL fsync — ~N× faster than N individual put() calls.

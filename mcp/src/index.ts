@@ -31,7 +31,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { resolveConfig, embed, embedBatch, type EmbeddingConfig } from './embeddings.js';
-import { NamespaceStore } from './store.js';
+import { NamespaceStore, type ProducerTag } from './store.js';
+import { putVectors, queryVectors } from './neuralese.js';
 import { chunk, resolveChunkMode, type ChunkMode } from './chunker.js';
 import {
   embedTextForChunk,
@@ -81,6 +82,22 @@ const PACKAGE_VERSION = readPackageVersion();
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 const LOGOSDB_PATH = process.env.LOGOSDB_PATH ?? path.join(process.cwd(), '.logosdb');
+
+function parseProducerTag(raw: unknown): ProducerTag {
+  if (raw == null || typeof raw !== 'object') throw new Error('"producer" is required');
+  const o = raw as Record<string, unknown>;
+  const modelId = String(o.modelId ?? '');
+  const point = String(o.point ?? '');
+  const dim = typeof o.dim === 'number' ? o.dim : parseInt(String(o.dim), 10);
+  const dtypeRaw = String(o.dtype ?? '');
+  if (!modelId || !point || !Number.isFinite(dim) || dim <= 0) {
+    throw new Error('producer requires modelId, point, and dim');
+  }
+  if (dtypeRaw !== 'float32' && dtypeRaw !== 'float16') {
+    throw new Error('producer.dtype must be float32 or float16');
+  }
+  return { modelId, point, dim, dtype: dtypeRaw };
+}
 const CHUNK_SIZE = clampChunkSize(parseInt(process.env.LOGOSDB_CHUNK_SIZE ?? '800', 10), 800);
 
 /** Global default chunk mode; overridable per-call via the `chunking` parameter. */
@@ -342,6 +359,67 @@ const TOOLS: Tool[] = [
         },
       },
       required: ['namespace', 'ids'],
+    },
+  },
+  {
+    name: 'logosdb_put_vectors',
+    description:
+      'Store precomputed embedding vectors (Neuralese) with a required producer tag. Text is optional. ' +
+      'Use a separate namespace per model or layer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        namespace: { type: 'string', description: 'Collection name' },
+        vectors: {
+          type: 'array',
+          items: { type: 'array', items: { type: 'number' } },
+          description: 'List of embedding vectors (each length must match producer.dim)',
+        },
+        texts: {
+          type: 'array',
+          items: { type: ['string', 'null'] },
+          description: 'Optional per-row text metadata',
+        },
+        producer: {
+          type: 'object',
+          properties: {
+            modelId: { type: 'string' },
+            point: { type: 'string' },
+            dim: { type: 'number' },
+            dtype: { type: 'string', enum: ['float32', 'float16'] },
+          },
+          required: ['modelId', 'point', 'dim', 'dtype'],
+        },
+      },
+      required: ['namespace', 'vectors', 'producer'],
+    },
+  },
+  {
+    name: 'logosdb_query_vectors',
+    description:
+      'Search with a precomputed query vector and required producer tag (Neuralese). Use another namespace for a different model or layer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        namespace: { type: 'string', description: 'Collection name' },
+        query: {
+          type: 'array',
+          items: { type: 'number' },
+          description: 'Query embedding (length must match producer.dim)',
+        },
+        top_k: { type: 'number', description: 'Number of neighbors (default 10)' },
+        producer: {
+          type: 'object',
+          properties: {
+            modelId: { type: 'string' },
+            point: { type: 'string' },
+            dim: { type: 'number' },
+            dtype: { type: 'string', enum: ['float32', 'float16'] },
+          },
+          required: ['modelId', 'point', 'dim', 'dtype'],
+        },
+      },
+      required: ['namespace', 'query', 'producer'],
     },
   },
   {
@@ -915,6 +993,35 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         });
       }
 
+      // ── logosdb_put_vectors ────────────────────────────────────────────────
+      case 'logosdb_put_vectors': {
+        const namespace = String(args.namespace ?? '');
+        if (!namespace) throw new Error('"namespace" is required');
+        const producer = parseProducerTag(args.producer);
+        const vectors = args.vectors as number[][];
+        if (!Array.isArray(vectors) || vectors.length === 0) {
+          throw new Error('"vectors" must be a non-empty array');
+        }
+        const texts =
+          args.texts === undefined
+            ? undefined
+            : (args.texts as (string | null)[]).map((t) => (t == null ? null : String(t)));
+        const ids = putVectors(store, { namespace, vectors, texts, producer });
+        return ok({ namespace, ids, count: ids.length });
+      }
+
+      // ── logosdb_query_vectors ──────────────────────────────────────────────
+      case 'logosdb_query_vectors': {
+        const namespace = String(args.namespace ?? '');
+        if (!namespace) throw new Error('"namespace" is required');
+        const producer = parseProducerTag(args.producer);
+        const query = args.query as number[];
+        if (!Array.isArray(query)) throw new Error('"query" must be an array of numbers');
+        const topK = clampTopK(typeof args.top_k === 'number' ? args.top_k : 10);
+        const hits = queryVectors(store, { namespace, query, producer, topK });
+        return ok({ namespace, hits });
+      }
+
       // ── logosdb_info ───────────────────────────────────────────────────────
       case 'logosdb_info': {
         const namespace = String(args.namespace ?? '');
@@ -928,6 +1035,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         // Open with placeholder dim; LogosDB restores dim from its header
         const db = store.open(namespace, embCfg.dim);
         const stats = db.stats();
+        const prod = db.producer();
         return ok({
           namespace,
           count: db.count(),
@@ -935,6 +1043,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           dim: db.dim(),
           path: nsPath,
           stats,
+          ...(prod
+            ? {
+                producer_model_id: prod.modelId,
+                producer_point: prod.point,
+                producer_dim: prod.dim,
+                producer_dtype: prod.dtype === 1 ? 'float16' : 'float32',
+              }
+            : {}),
         });
       }
 

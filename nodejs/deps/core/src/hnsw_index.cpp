@@ -87,9 +87,9 @@ bool HnswIndex::open(const std::string& path, const HnswParams& params, std::str
         meta_in.read(reinterpret_cast<char*>(&header), sizeof(header));
         meta_in.close();
 
-        if (std::memcmp(header.magic, "LOGOSDB\0", 8) == 0 && header.version == 1)
+        if (meta_in.gcount() == static_cast<std::streamsize>(sizeof(header)) &&
+            std::memcmp(header.magic, "LOGOSDB\0", 8) == 0 && header.version == 1 && header.dim > 0)
         {
-            // Check distance metric compatibility
             DistanceMetric stored_dist = static_cast<DistanceMetric>(header.distance);
             if (stored_dist != impl_->distance_metric)
             {
@@ -98,7 +98,6 @@ bool HnswIndex::open(const std::string& path, const HnswParams& params, std::str
                 close();
                 return false;
             }
-            // Check dimension
             if (header.dim != params.dim)
             {
                 err = "dimension mismatch: stored=" + std::to_string(header.dim) +

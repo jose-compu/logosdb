@@ -1,0 +1,43 @@
+{
+  "seed": 203,
+  "N": 1000,
+  "cpu": "Intel(R) Xeon(R) Processor",
+  "rows": [
+    {
+      "label": "384 fp32",
+      "dim": 384,
+      "dtype": "float32",
+      "recall_at_10": 1.0,
+      "latency_ms_p50": 0.307751499974529,
+      "latency_ms_p95": 0.32865599996512174,
+      "bytes_per_record": 1536.0
+    },
+    {
+      "label": "384 fp16",
+      "dim": 384,
+      "dtype": "float16",
+      "recall_at_10": 1.0,
+      "latency_ms_p50": 0.31074650001983173,
+      "latency_ms_p95": 0.3749649999917892,
+      "bytes_per_record": 768.0
+    },
+    {
+      "label": "4096 fp32",
+      "dim": 4096,
+      "dtype": "float32",
+      "recall_at_10": 1.0,
+      "latency_ms_p50": 1.2666314999592032,
+      "latency_ms_p95": 1.7284169999811638,
+      "bytes_per_record": 16384.0
+    },
+    {
+      "label": "4096 fp16",
+      "dim": 4096,
+      "dtype": "float16",
+      "recall_at_10": 1.0,
+      "latency_ms_p50": 1.33082600001444,
+      "latency_ms_p95": 5.3083359999845925,
+      "bytes_per_record": 8192.0
+    }
+  ]
+}

@@ -27,9 +27,24 @@ def _unit(seed: int) -> np.ndarray:
     return v
 
 
+def _db_for_child(path: Path, scenario: str) -> logosdb.DB:
+    prod_raw = os.environ.get("LOGOSDB_TEST_PRODUCER")
+    max_el = 16 if scenario == "growth" else 500
+    if prod_raw:
+        producer = __import__("json").loads(prod_raw)
+        return logosdb.DB(
+            str(path),
+            dim=DIM,
+            max_elements=max_el,
+            ef_search=16,
+            producer=producer,
+        )
+    return logosdb.DB(str(path), dim=DIM, max_elements=max_el, ef_search=16)
+
+
 def _child_main(scenario: str, path: Path, kill_after: int, seed: int) -> None:
     rng = random.Random(seed)
-    db = logosdb.DB(str(path), dim=DIM, max_elements=16 if scenario == "growth" else 500, ef_search=16)
+    db = _db_for_child(path, scenario)
     ack = 0
     put_ack = 0
 
@@ -159,6 +174,60 @@ def _run_kill_cycle(scenario: str, seed: int, kill_after: int, tmp_path: Path) -
     if scenario == "compact":
         assert not dst.exists() or (dst.exists() and list(dst.iterdir()))
         assert db.count() >= min_puts
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL reopen harness is Unix-only")
+def test_crash_reopen_producer_sidecar(tmp_path: Path) -> None:
+    """Producer sidecar survives put kills; reopen without option keeps tag."""
+    import json as json_mod
+
+    producer = {
+        "model_id": "crash/model",
+        "point": "layer.0",
+        "dim": DIM,
+        "dtype": int(logosdb.DTYPE_FLOAT32),
+    }
+    path = tmp_path / "producer-crash"
+    path.mkdir(parents=True, exist_ok=True)
+    prod_env = json_mod.dumps(producer)
+    kills = 3
+    rng = random.Random(99)
+    for _ in range(kills):
+        kill_after = rng.randint(1, 6)
+        seed = rng.randint(0, 500)
+        cmd = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--child",
+            "put",
+            str(path),
+            str(kill_after),
+            str(seed),
+        ]
+        env = {**os.environ, "LOGOSDB_TEST_PRODUCER": prod_env}
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        ack_lines: list[str] = []
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.strip()
+            if line.startswith("ACK "):
+                ack_lines.append(line)
+            if len(ack_lines) >= kill_after:
+                break
+        os.kill(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+
+    db = logosdb.DB(str(path), dim=DIM)
+    before = db.count()
+    sidecar = json_mod.loads((path / "producer.json").read_text(encoding="utf-8"))
+    assert sidecar["model_id"] == producer["model_id"]
+    assert sidecar["point"] == producer["point"]
+    assert sidecar["dim"] == DIM
+    assert sidecar["dtype"] == "float32"
+    bad = {**producer, "model_id": "other-model"}
+    with pytest.raises(RuntimeError, match="producer mismatch:"):
+        logosdb.DB(str(path), dim=DIM, producer=bad)
+    assert db.count() == before
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL reopen harness is Unix-only")

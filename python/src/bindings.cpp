@@ -15,6 +15,39 @@ namespace py = pybind11;
 
 using FloatArray = py::array_t<float, py::array::c_style | py::array::forcecast>;
 
+static void apply_producer_option(logosdb::Options& o, const py::object& producer_obj)
+{
+    if (producer_obj.is_none())
+        return;
+    const py::dict d = producer_obj.cast<py::dict>();
+    logosdb::Producer p;
+    p.model_id = py::cast<std::string>(d["model_id"]);
+    p.point = py::cast<std::string>(d["point"]);
+    p.dim = d.contains("dim") ? py::cast<int>(d["dim"]) : o.dim;
+    p.dtype = d.contains("dtype") ? py::cast<int>(d["dtype"]) : o.dtype;
+    o.has_producer = true;
+    o.producer = std::move(p);
+}
+
+static logosdb::Producer producer_from_dict(const py::dict& d, int default_dim, int default_dtype)
+{
+    logosdb::Producer p;
+    p.model_id = py::cast<std::string>(d["model_id"]);
+    p.point = py::cast<std::string>(d["point"]);
+    p.dim = d.contains("dim") ? py::cast<int>(d["dim"]) : default_dim;
+    p.dtype = d.contains("dtype") ? py::cast<int>(d["dtype"]) : default_dtype;
+    return p;
+}
+
+static void maybe_check_producer(logosdb::DB& self, const py::object& producer_obj)
+{
+    if (producer_obj.is_none())
+        return;
+    const int storage_dtype = static_cast<int>(self.get_stats().storage_dtype);
+    self.check_producer(
+        producer_from_dict(producer_obj.cast<py::dict>(), self.dim(), storage_dtype));
+}
+
 static std::vector<float> to_vector(const FloatArray& arr, const char* name)
 {
     auto buf = arr.request();
@@ -112,7 +145,8 @@ PYBIND11_MODULE(_core, m)
                     int dtype,
                     size_t max_text,
                     bool exclusive,
-                    size_t random_seed)
+                    size_t random_seed,
+                    py::object producer)
                  {
                      logosdb::Options o;
                      o.dim = dim;
@@ -126,6 +160,7 @@ PYBIND11_MODULE(_core, m)
                      o.max_text = max_text;
                      o.exclusive = exclusive ? 1 : 0;
                      o.random_seed = random_seed;
+                     apply_producer_option(o, producer);
                      return std::make_unique<logosdb::DB>(path, o);
                  }),
              py::arg("path"),
@@ -140,6 +175,8 @@ PYBIND11_MODULE(_core, m)
              py::arg("max_text") = 0,
              py::arg("exclusive") = false,
              py::arg("random_seed") = 100,
+             py::kw_only(),
+             py::arg("producer") = py::none(),
              R"doc(Open or create a database at `path`.
 
 Args:
@@ -163,11 +200,17 @@ Args:
             [](logosdb::DB& self,
                FloatArray embedding,
                const std::string& text,
-               const std::string& timestamp)
-            { return self.put(to_vector(embedding, "embedding"), text, timestamp); },
+               const std::string& timestamp,
+               py::object producer)
+            {
+                maybe_check_producer(self, producer);
+                return self.put(to_vector(embedding, "embedding"), text, timestamp);
+            },
             py::arg("embedding"),
             py::arg("text") = "",
             py::arg("timestamp") = "",
+            py::kw_only(),
+            py::arg("producer") = py::none(),
             "Insert a vector. Returns the new row id.")
 
         .def(
@@ -175,8 +218,10 @@ Args:
             [](logosdb::DB& self,
                py::array_t<float, py::array::c_style | py::array::forcecast> embeddings,
                py::object texts_obj,
-               py::object timestamps_obj)
+               py::object timestamps_obj,
+               py::object producer)
             {
+                maybe_check_producer(self, producer);
                 auto buf = embeddings.request();
                 if (buf.ndim != 2)
                 {
@@ -215,6 +260,8 @@ Args:
             py::arg("embeddings"),
             py::arg("texts") = py::none(),
             py::arg("timestamps") = py::none(),
+            py::kw_only(),
+            py::arg("producer") = py::none(),
             R"doc(Insert n vectors in one chunked, WAL-aware call.
 
 Args:
@@ -276,12 +323,18 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                uint64_t id,
                FloatArray embedding,
                const std::string& text,
-               const std::string& timestamp)
-            { return self.update(id, to_vector(embedding, "embedding"), text, timestamp); },
+               const std::string& timestamp,
+               py::object producer)
+            {
+                maybe_check_producer(self, producer);
+                return self.update(id, to_vector(embedding, "embedding"), text, timestamp);
+            },
             py::arg("id"),
             py::arg("embedding"),
             py::arg("text") = "",
             py::arg("timestamp") = "",
+            py::kw_only(),
+            py::arg("producer") = py::none(),
             "Replace the row with the given id. Returns the NEW id (delete + put).")
 
         .def("get",
@@ -306,8 +359,10 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                const std::string& ts_from,
                const std::string& ts_to,
                bool skip_empty_ts,
-               py::object ef_search)
+               py::object ef_search,
+               py::object producer)
             {
+                maybe_check_producer(self, producer);
                 auto qv = to_vector(query, "query");
                 const bool use_filter =
                     !(allow.is_none() && deny.is_none() && min_score.is_none() && ts_from.empty() &&
@@ -361,7 +416,34 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
             py::arg("ts_to") = "",
             py::arg("skip_empty_ts") = false,
             py::arg("ef_search") = py::none(),
+            py::arg("producer") = py::none(),
             "Top-k search, optionally with id/score/timestamp filters.")
+
+        .def(
+            "producer",
+            [](const logosdb::DB& self) -> py::object
+            {
+                const auto p = self.producer();
+                if (!p)
+                    return py::none();
+                py::dict d;
+                d["model_id"] = p->model_id;
+                d["point"] = p->point;
+                d["dim"] = p->dim;
+                d["dtype"] = p->dtype;
+                return std::move(d);
+            },
+            "Return producer tag dict or None.")
+
+        .def(
+            "check_producer",
+            [](logosdb::DB& self, const py::dict& producer)
+            {
+                const int storage_dtype = static_cast<int>(self.get_stats().storage_dtype);
+                self.check_producer(producer_from_dict(producer, self.dim(), storage_dtype));
+            },
+            py::arg("producer"),
+            "Raise RuntimeError when the dict does not match the database producer tag.")
 
         .def(
             "search_batch",

@@ -9,10 +9,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -26,6 +32,15 @@ using namespace logosdb::internal;
 
 /* ── Internal DB struct ────────────────────────────────────────────── */
 
+struct ProducerTag
+{
+    std::string model_id;
+    std::string point;
+    int dim = 0;
+    int dtype = LOGOSDB_DTYPE_FLOAT32;
+    bool present = false;
+};
+
 struct logosdb_t
 {
     VectorStorage vectors;
@@ -33,6 +48,7 @@ struct logosdb_t
     HnswIndex index;
     WriteAheadLog wal;
     std::mutex mu;
+    ProducerTag producer;
     int dim = 0;
     size_t max_capacity = 0;
     int distance = LOGOSDB_DIST_IP;
@@ -68,6 +84,11 @@ struct logosdb_options_t
     size_t max_text = 0;
     int exclusive = 0;
     size_t random_seed = 100;
+    bool has_producer = false;
+    std::string producer_model_id;
+    std::string producer_point;
+    int producer_dim = 0;
+    int producer_dtype = LOGOSDB_DTYPE_FLOAT32;
 };
 
 struct logosdb_search_result_t
@@ -106,6 +127,52 @@ static const char k_ef_search_range_err[] = "ef_search must be from 1 to 4096";
 static bool ef_in_capped_range(int ef)
 {
     return ef >= 1 && ef <= LOGOSDB_EF_SEARCH_MAX;
+}
+
+static bool
+vectors_file_empty_or_uninitialized(const std::string& path, int expect_dim, std::string& err)
+{
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec))
+        return true;
+    struct stat st
+    {
+    };
+    if (stat(path.c_str(), &st) != 0)
+    {
+        err = std::string("stat vectors.bin: ") + strerror(errno);
+        return false;
+    }
+    const size_t sz = static_cast<size_t>(st.st_size);
+    if (sz == 0 || sz < sizeof(StorageHeader))
+        return true;
+    StorageHeader hdr{};
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f)
+    {
+        err = "cannot open vectors.bin";
+        return false;
+    }
+    const size_t n = fread(&hdr, 1, sizeof(hdr), f);
+    fclose(f);
+    if (n != sizeof(hdr))
+        return true;
+    if (hdr.magic != 0x4C4F474FU)
+    {
+        if (sz <= sizeof(StorageHeader))
+            return true;
+        err = "vectors.bin bad magic";
+        return false;
+    }
+    if (hdr.n_rows > 0)
+        return false;
+    if (hdr.dim > 0 && expect_dim > 0 && static_cast<int>(hdr.dim) != expect_dim)
+    {
+        err = "dimension mismatch (file=" + std::to_string(hdr.dim) +
+              " requested=" + std::to_string(expect_dim) + ")";
+        return false;
+    }
+    return true;
 }
 
 int logosdb_l2_normalize(float* vec, int dim);
@@ -192,6 +259,284 @@ void logosdb_options_set_random_seed(logosdb_options_t* o, size_t seed)
         o->random_seed = seed;
 }
 
+static bool producer_string_valid(const char* s, size_t max_len, std::string& err)
+{
+    if (!s || s[0] == '\0')
+    {
+        err = "producer model_id/point must not be empty";
+        return false;
+    }
+    size_t n = std::strlen(s);
+    if (n > max_len)
+    {
+        err = "producer field too long";
+        return false;
+    }
+    if (std::memchr(s, '\0', n) != nullptr)
+    {
+        err = "producer field contains NUL";
+        return false;
+    }
+    return true;
+}
+
+static const char* dtype_to_producer_string(int dtype)
+{
+    if (dtype == LOGOSDB_DTYPE_FLOAT32)
+        return "float32";
+    if (dtype == LOGOSDB_DTYPE_FLOAT16)
+        return "float16";
+    return nullptr;
+}
+
+static bool producer_dtype_from_string(const std::string& s, int& out_dtype)
+{
+    if (s == "float32")
+    {
+        out_dtype = LOGOSDB_DTYPE_FLOAT32;
+        return true;
+    }
+    if (s == "float16")
+    {
+        out_dtype = LOGOSDB_DTYPE_FLOAT16;
+        return true;
+    }
+    return false;
+}
+
+static std::string producer_mismatch_message(const ProducerTag& expected, const ProducerTag& got)
+{
+    const char* ed = dtype_to_producer_string(expected.dtype);
+    const char* gd = dtype_to_producer_string(got.dtype);
+    if (!ed)
+        ed = "invalid";
+    if (!gd)
+        gd = "invalid";
+    return "producer mismatch: expected model_id=\"" + expected.model_id + "\" point=\"" +
+           expected.point + "\" dim=" + std::to_string(expected.dim) + " dtype=" + ed +
+           ", got model_id=\"" + got.model_id + "\" point=\"" + got.point +
+           "\" dim=" + std::to_string(got.dim) + " dtype=" + gd;
+}
+
+static bool load_producer_json(const std::string& path, ProducerTag& out, std::string& err)
+{
+    std::ifstream in(path);
+    if (!in)
+    {
+        err = "producer.json: cannot open file";
+        return false;
+    }
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    try
+    {
+        auto j = nlohmann::json::parse(content);
+        if (!j.is_object())
+        {
+            err = "producer.json: expected JSON object";
+            return false;
+        }
+        if (j.value("v", 0) != 1)
+        {
+            err = "producer.json: unsupported version";
+            return false;
+        }
+        out.model_id = j.at("model_id").get<std::string>();
+        out.point = j.at("point").get<std::string>();
+        out.dim = j.at("dim").get<int>();
+        std::string dt = j.at("dtype").get<std::string>();
+        if (!producer_dtype_from_string(dt, out.dtype))
+        {
+            err = "producer.json: invalid dtype";
+            return false;
+        }
+        out.present = true;
+        return true;
+    }
+    catch (const nlohmann::json::exception& e)
+    {
+        err = std::string("producer.json: ") + e.what();
+        return false;
+    }
+}
+
+static bool
+write_producer_json_atomic(const std::string& db_path, const ProducerTag& tag, std::string& err)
+{
+    const char* dt = dtype_to_producer_string(tag.dtype);
+    if (!dt)
+    {
+        err = "producer dtype must be float32 or float16";
+        return false;
+    }
+    nlohmann::json j;
+    j["v"] = 1;
+    j["model_id"] = tag.model_id;
+    j["point"] = tag.point;
+    j["dim"] = tag.dim;
+    j["dtype"] = dt;
+    const std::string tmp = db_path + "/producer.json.tmp";
+    const std::string final = db_path + "/producer.json";
+    {
+        std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+        if (!ofs)
+        {
+            err = "producer.json: cannot write tmp";
+            return false;
+        }
+        const std::string body = j.dump();
+        ofs.write(body.data(), static_cast<std::streamsize>(body.size()));
+        ofs.flush();
+        if (!ofs)
+        {
+            err = "producer.json: write failed";
+            return false;
+        }
+    }
+#ifndef _WIN32
+    {
+        int fd = ::open(tmp.c_str(), O_RDONLY);
+        if (fd < 0)
+        {
+            err = std::string("producer.json: fsync open: ") + strerror(errno);
+            return false;
+        }
+        if (platform::file_sync(fd) != 0)
+        {
+            const int e = errno;
+            ::close(fd);
+            err = std::string("producer.json: fsync: ") + strerror(e);
+            return false;
+        }
+        ::close(fd);
+    }
+#endif
+    std::error_code ec;
+    std::filesystem::rename(tmp, final, ec);
+    if (ec)
+    {
+        err = std::string("producer.json: rename: ") + ec.message();
+        return false;
+    }
+    return true;
+}
+
+static ProducerTag resolve_open_producer(const logosdb_options_t* opts, std::string& err)
+{
+    ProducerTag p;
+    p.model_id = opts->producer_model_id;
+    p.point = opts->producer_point;
+    p.dim = opts->producer_dim > 0 ? opts->producer_dim : opts->dim;
+    p.dtype = (opts->producer_dtype == LOGOSDB_DTYPE_FLOAT32 ||
+               opts->producer_dtype == LOGOSDB_DTYPE_FLOAT16)
+                  ? opts->producer_dtype
+                  : opts->dtype;
+    p.present = true;
+    if (p.dtype != LOGOSDB_DTYPE_FLOAT32 && p.dtype != LOGOSDB_DTYPE_FLOAT16)
+    {
+        err = "producer dtype must be float32 or float16";
+        return {};
+    }
+    if (p.dim != opts->dim)
+    {
+        err = "producer dim does not match database dim";
+        return {};
+    }
+    if (p.dtype != opts->dtype)
+    {
+        err = "producer dtype does not match storage dtype";
+        return {};
+    }
+    return p;
+}
+
+int logosdb_options_set_producer(logosdb_options_t* opts, const logosdb_producer_t* producer)
+{
+    if (!opts)
+        return -1;
+    if (!producer)
+    {
+        opts->has_producer = false;
+        opts->producer_model_id.clear();
+        opts->producer_point.clear();
+        opts->producer_dim = 0;
+        opts->producer_dtype = LOGOSDB_DTYPE_FLOAT32;
+        return 0;
+    }
+    std::string err;
+    if (!producer_string_valid(producer->model_id, 256, err))
+        return -1;
+    if (!producer_string_valid(producer->point, 128, err))
+        return -1;
+    if (producer->dtype != LOGOSDB_DTYPE_FLOAT32 && producer->dtype != LOGOSDB_DTYPE_FLOAT16)
+        return -1;
+    opts->has_producer = true;
+    opts->producer_model_id = producer->model_id;
+    opts->producer_point = producer->point;
+    opts->producer_dim = producer->dim;
+    opts->producer_dtype = producer->dtype;
+    return 0;
+}
+
+int logosdb_producer_get(const logosdb_t* db,
+                         char* model_id,
+                         size_t model_id_cap,
+                         char* point,
+                         size_t point_cap,
+                         int* dim,
+                         int* dtype)
+{
+    if (!db)
+        return -1;
+    if (!db->producer.present)
+        return 0;
+    if (!model_id || !point || !dim || !dtype)
+        return -1;
+    if (model_id_cap < db->producer.model_id.size() + 1 ||
+        point_cap < db->producer.point.size() + 1)
+        return -1;
+    std::memcpy(model_id, db->producer.model_id.c_str(), db->producer.model_id.size() + 1);
+    std::memcpy(point, db->producer.point.c_str(), db->producer.point.size() + 1);
+    *dim = db->producer.dim;
+    *dtype = db->producer.dtype;
+    return 1;
+}
+
+int logosdb_check_producer(const logosdb_t* db, const logosdb_producer_t* producer, char** errptr)
+{
+    if (!db || !producer)
+    {
+        set_err(errptr, "invalid arguments");
+        return -1;
+    }
+    logosdb_options_t tmp{};
+    tmp.dim = db->dim;
+    tmp.dtype = db->dtype;
+    tmp.producer_model_id = producer->model_id ? producer->model_id : "";
+    tmp.producer_point = producer->point ? producer->point : "";
+    tmp.producer_dim = producer->dim;
+    tmp.producer_dtype = producer->dtype;
+    tmp.has_producer = true;
+    std::string resolve_err;
+    ProducerTag want = resolve_open_producer(&tmp, resolve_err);
+    if (!resolve_err.empty())
+    {
+        set_err(errptr, resolve_err);
+        return -1;
+    }
+    if (!db->producer.present)
+    {
+        set_err(errptr, "producer mismatch: database has no producer tag");
+        return -1;
+    }
+    if (want.model_id != db->producer.model_id || want.point != db->producer.point ||
+        want.dim != db->producer.dim || want.dtype != db->producer.dtype)
+    {
+        set_err(errptr, producer_mismatch_message(want, db->producer));
+        return -1;
+    }
+    return 0;
+}
+
 static size_t text_byte_length(const char* text)
 {
     return text ? std::strlen(text) : 0;
@@ -258,6 +603,89 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     std::string meta_path = std::string(path) + "/meta.jsonl";
     std::string idx_path = std::string(path) + "/hnsw.idx";
     std::string wal_path = std::string(path) + "/wal.log";
+    std::string producer_path = std::string(path) + "/producer.json";
+
+    std::error_code fs_ec;
+    bool vec_exists = std::filesystem::exists(vec_path, fs_ec);
+    const bool prod_file_exists = std::filesystem::exists(producer_path, fs_ec);
+
+    if (prod_file_exists && vec_exists)
+    {
+        struct stat st
+        {
+        };
+        if (stat(vec_path.c_str(), &st) == 0 && st.st_size > 0 &&
+            static_cast<size_t>(st.st_size) < sizeof(StorageHeader))
+        {
+            std::filesystem::remove(vec_path, fs_ec);
+            vec_exists = false;
+        }
+    }
+
+    ProducerTag disk_prod;
+    if (prod_file_exists)
+    {
+        if (!load_producer_json(producer_path, disk_prod, err))
+        {
+            set_err(errptr, err);
+            destroy_db(db);
+            return nullptr;
+        }
+    }
+
+    ProducerTag open_prod;
+    if (opts->has_producer)
+    {
+        open_prod = resolve_open_producer(opts, err);
+        if (!err.empty())
+        {
+            set_err(errptr, err);
+            destroy_db(db);
+            return nullptr;
+        }
+        if (!prod_file_exists)
+        {
+            if (vec_exists && !vectors_file_empty_or_uninitialized(vec_path, opts->dim, err))
+            {
+                set_err(errptr,
+                        err.empty() ? "producer mismatch: database has no producer tag" : err);
+                destroy_db(db);
+                return nullptr;
+            }
+            db->producer = open_prod;
+        }
+        else if (prod_file_exists)
+        {
+            if (open_prod.model_id != disk_prod.model_id || open_prod.point != disk_prod.point ||
+                open_prod.dim != disk_prod.dim || open_prod.dtype != disk_prod.dtype)
+            {
+                set_err(errptr, producer_mismatch_message(open_prod, disk_prod));
+                destroy_db(db);
+                return nullptr;
+            }
+            db->producer = disk_prod;
+        }
+    }
+    else if (prod_file_exists)
+    {
+        if (disk_prod.dim != opts->dim)
+        {
+            set_err(errptr, "producer dim does not match database dim");
+            destroy_db(db);
+            return nullptr;
+        }
+        if (disk_prod.dtype != opts->dtype)
+        {
+            set_err(errptr, "producer dtype does not match storage dtype");
+            destroy_db(db);
+            return nullptr;
+        }
+        db->producer = disk_prod;
+    }
+
+    const bool write_producer_after_vectors =
+        opts->has_producer && !prod_file_exists && db->producer.present;
+    ProducerTag producer_to_write = db->producer;
 
     StorageDtype dtype = static_cast<StorageDtype>(opts->dtype);
     if (!db->vectors.open(vec_path, opts->dim, dtype, err))
@@ -265,6 +693,15 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         set_err(errptr, err);
         destroy_db(db);
         return nullptr;
+    }
+    if (write_producer_after_vectors)
+    {
+        if (!write_producer_json_atomic(path, producer_to_write, err))
+        {
+            set_err(errptr, err);
+            destroy_db(db);
+            return nullptr;
+        }
     }
     if (!db->meta.open(meta_path, err))
     {
@@ -2033,6 +2470,19 @@ int logosdb_compact(const char* src_path, const char* dst_path, char** errptr)
         return -1;
     }
     free(e2);
+
+    if (src->producer.present)
+    {
+        std::string perr;
+        if (!write_producer_json_atomic(dp, src->producer, perr))
+        {
+            set_err(errptr, perr);
+            logosdb_close(dst);
+            logosdb_close(src);
+            return -1;
+        }
+    }
+
     logosdb_close(dst);
     logosdb_close(src);
     return 0;

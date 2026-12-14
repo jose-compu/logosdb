@@ -29,7 +29,7 @@
     "format:check": "prettier --check src/",
     "prepublishOnly": "npm run build",
     "smoke": "node scripts/mcp-stdio-smoke.mjs",
-    "test": "npm run build && node --test dist/chunker.test.js dist/chunk-context.test.js dist/security.test.js dist/file-index-manifest.test.js dist/gitignore-walker.test.js dist/hybrid.test.js dist/metadata-filter.test.js dist/quota.test.js dist/store.test.js dist/cli.test.js && npm run smoke"
+    "test": "npm run build && node --test dist/chunker.test.js dist/chunk-context.test.js dist/security.test.js dist/file-index-manifest.test.js dist/gitignore-walker.test.js dist/hybrid.test.js dist/metadata-filter.test.js dist/quota.test.js dist/store.test.js dist/neuralese.test.js dist/cli.test.js && npm run smoke"
   },
   "repository": {
     "type": "git",

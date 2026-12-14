@@ -381,7 +381,7 @@ TEST_SUITE("core")
         std::filesystem::remove_all(path);
 
         int dim = 2048;
-        logosdb::DB db(path, {.dim = dim});
+        logosdb::DB db(path, {.dim = dim, .max_elements = 16});
 
         auto v0 = unit_vec(dim, 1600);
         auto v1 = unit_vec(dim, 1700);
@@ -1957,6 +1957,224 @@ TEST_SUITE("storage")
         std::filesystem::remove_all(path);
     }
 
+}  // TEST_SUITE("storage")
+
+// ============================================================================
+// Test Suite: Producer tag (Neuralese)
+// ============================================================================
+
+TEST_SUITE("producer")
+{
+    static logosdb::Producer tag4096()
+    {
+        logosdb::Producer p;
+        p.model_id = "org/model";
+        p.point = "layer.24";
+        p.dim = 4096;
+        p.dtype = LOGOSDB_DTYPE_FLOAT16;
+        return p;
+    }
+
+    TEST_CASE("producer: round-trip null text")
+    {
+        std::string path = tmp_path("logosdb_test_producer_rt");
+        std::filesystem::remove_all(path);
+        const int dim = 128;
+        logosdb::Options o{};
+        o.dim = dim;
+        o.max_elements = 16;
+        o.has_producer = true;
+        o.producer = {"m1", "p1", dim, LOGOSDB_DTYPE_FLOAT32};
+        {
+            logosdb::DB db(path, o);
+            auto v = unit_vec(dim, 12001);
+            db.put(v, {});
+            auto hits = db.search(v, 1);
+            REQUIRE(!hits.empty());
+            CHECK(hits[0].text.empty());
+            auto row = db.get(0);
+            CHECK(row.text.empty());
+        }
+
+        logosdb::DB db2(path, o);
+        auto got = db2.producer();
+        REQUIRE(got.has_value());
+        CHECK(got->model_id == "m1");
+        CHECK(got->point == "p1");
+        CHECK(got->dim == dim);
+        db2.put(unit_vec(dim, 12002), {});
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("producer: reopen without option loads tag")
+    {
+        std::string path = tmp_path("logosdb_test_producer_load");
+        std::filesystem::remove_all(path);
+        const int dim = 64;
+        {
+            logosdb::Options o{};
+            o.dim = dim;
+            o.has_producer = true;
+            o.producer = {"m2", "p2", dim, LOGOSDB_DTYPE_FLOAT32};
+            logosdb::DB db(path, o);
+            db.put(unit_vec(dim, 13001), "x");
+        }
+        logosdb::DB db2(path, {.dim = dim});
+        CHECK(db2.producer().has_value());
+        db2.put(unit_vec(dim, 13002), {});
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("producer: mismatch model_id")
+    {
+        std::string path = tmp_path("logosdb_test_producer_mismatch");
+        std::filesystem::remove_all(path);
+        const int dim = 32;
+        logosdb::Options o{};
+        o.dim = dim;
+        o.has_producer = true;
+        o.producer = {"a", "b", dim, LOGOSDB_DTYPE_FLOAT32};
+        {
+            logosdb::DB db(path, o);
+            db.put(unit_vec(dim, 14001), {});
+        }
+        logosdb::Options bad = o;
+        bad.producer.model_id = "other";
+        CHECK_THROWS_AS(logosdb::DB(path, bad), std::runtime_error);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("producer: existing db without tag rejects new producer")
+    {
+        std::string path = tmp_path("logosdb_test_producer_no_tag");
+        std::filesystem::remove_all(path);
+        const int dim = 32;
+        {
+            logosdb::DB db(path, {.dim = dim});
+            db.put(unit_vec(dim, 15001), "t");
+        }
+        logosdb::Options o{};
+        o.dim = dim;
+        o.has_producer = true;
+        o.producer = {"m", "p", dim, LOGOSDB_DTYPE_FLOAT32};
+        try
+        {
+            logosdb::DB(path, o);
+            CHECK(false);
+        }
+        catch (const std::runtime_error& e)
+        {
+            CHECK(std::string(e.what()).find("database has no producer tag") != std::string::npos);
+        }
+        CHECK(!std::filesystem::exists(path + "/producer.json"));
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("producer: wide dims 4096 and 8192")
+    {
+        for (int dim : {4096, 8192})
+        {
+            std::string path = tmp_path("logosdb_test_producer_wide_" + std::to_string(dim));
+            std::filesystem::remove_all(path);
+            logosdb::DB db(path, {.dim = dim, .max_elements = 16});
+            auto v = unit_vec(dim, 16000 + dim);
+            db.put(v, {});
+            auto hits = db.search(v, 1);
+            REQUIRE(!hits.empty());
+            CHECK(hits[0].id == 0);
+            db.get(0);
+            logosdb::DB db2(path, {.dim = dim, .max_elements = 16});
+            CHECK(db2.count() == 1);
+            std::filesystem::remove_all(path);
+        }
+    }
+
+    TEST_CASE("producer: fp16 dim 4096 recall id")
+    {
+        std::string path = tmp_path("logosdb_test_producer_fp16");
+        std::filesystem::remove_all(path);
+        const int dim = 4096;
+        logosdb::Options o{};
+        o.dim = dim;
+        o.dtype = LOGOSDB_DTYPE_FLOAT16;
+        o.max_elements = 16;
+        o.has_producer = true;
+        o.producer = tag4096();
+        logosdb::DB db(path, o);
+        auto v = unit_vec(dim, 17000);
+        db.put(v, {});
+        auto row = db.get(0);
+        float rel = 0.0f;
+        for (int i = 0; i < dim; ++i)
+            rel += std::fabs(row.embedding[static_cast<size_t>(i)] - v[static_cast<size_t>(i)]) /
+                   (std::fabs(v[static_cast<size_t>(i)]) + 1e-6f);
+        rel /= static_cast<float>(dim);
+        CHECK(rel < 1e-3f);
+        auto hits = db.search(v, 1);
+        REQUIRE(!hits.empty());
+        CHECK(hits[0].id == 0);
+        std::filesystem::remove_all(path);
+    }
+
+    TEST_CASE("producer: compact copies tag")
+    {
+        std::string src = tmp_path("logosdb_test_producer_compact_src");
+        std::string dst = tmp_path("logosdb_test_producer_compact_dst");
+        std::filesystem::remove_all(src);
+        std::filesystem::remove_all(dst);
+        const int dim = 64;
+        logosdb::Options o{};
+        o.dim = dim;
+        o.has_producer = true;
+        o.producer = {"cm", "cp", dim, LOGOSDB_DTYPE_FLOAT32};
+        {
+            logosdb::DB db(src, o);
+            db.put(unit_vec(dim, 18001), "hi");
+        }
+        logosdb::compact(src, dst);
+        CHECK(std::filesystem::exists(dst + "/producer.json"));
+        logosdb::DB out(dst, {.dim = dim});
+        auto p = out.producer();
+        REQUIRE(p.has_value());
+        CHECK(p->model_id == "cm");
+        std::filesystem::remove_all(src);
+        std::filesystem::remove_all(dst);
+    }
+
+    TEST_CASE("producer: untagged compact has no sidecar")
+    {
+        std::string src = tmp_path("logosdb_test_producer_compact_plain_src");
+        std::string dst = tmp_path("logosdb_test_producer_compact_plain_dst");
+        std::filesystem::remove_all(src);
+        std::filesystem::remove_all(dst);
+        const int dim = 32;
+        {
+            logosdb::DB db(src, {.dim = dim});
+            db.put(unit_vec(dim, 19001), "t");
+        }
+        logosdb::compact(src, dst);
+        CHECK(!std::filesystem::exists(dst + "/producer.json"));
+        std::filesystem::remove_all(src);
+        std::filesystem::remove_all(dst);
+    }
+
+    TEST_CASE("producer: truncated json fails open")
+    {
+        std::string path = tmp_path("logosdb_test_producer_bad_json");
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directories(path);
+        {
+            std::ofstream f(path + "/producer.json");
+            f << "{\"v\":1,\"model_id\":\"m\"";
+        }
+        CHECK_THROWS_AS(logosdb::DB(path, {.dim = 32}), std::runtime_error);
+        std::filesystem::remove_all(path);
+    }
+
+}  // TEST_SUITE("producer")
+
+TEST_SUITE("storage")
+{
     TEST_CASE("storage: pointers stable across appends")
     {
         std::string path = tmp_path("logosdb_test_stable_pointers");

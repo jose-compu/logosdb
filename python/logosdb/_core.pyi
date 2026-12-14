@@ -47,6 +47,8 @@ class DB:
         max_text: int = 0,
         exclusive: bool = False,
         random_seed: int = 100,
+        *,
+        producer: dict | None = None,
     ) -> None: ...
     @property
     def dim(self) -> int: ...
@@ -55,7 +57,11 @@ class DB:
         embedding: NDArray[np.float32],
         text: str = "",
         timestamp: str = "",
+        *,
+        producer: dict | None = None,
     ) -> int: ...
+    def producer(self) -> dict | None: ...
+    def check_producer(self, producer: dict) -> None: ...
     def put_batch(
         self,
         embeddings: NDArray[np.float32],

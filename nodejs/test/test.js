@@ -707,6 +707,63 @@ describe('LogosDB Node.js', function() {
     });
   });
 
+  describe('Producer tag', () => {
+    it('put without text stores null text', () => {
+      const dbPath = createTempDir();
+      const dim = 16;
+      const producer = { modelId: 'm', point: 'p', dim, dtype: DTYPE_FLOAT32 };
+      const db = new DB(dbPath, { dim, maxElements: 16, producer });
+      const v = randomUnitVector(dim, 901);
+      db.put(v);
+      const row = db.get(0);
+      assert.strictEqual(row.text, null);
+      db.close();
+      cleanup(dbPath);
+    });
+
+    it('producer mismatch throws', () => {
+      const dbPath = createTempDir();
+      const dim = 16;
+      const producer = { modelId: 'm', point: 'p', dim, dtype: DTYPE_FLOAT32 };
+      const db = new DB(dbPath, { dim, maxElements: 16, producer });
+      db.put(randomUnitVector(dim, 902), 'x');
+      db.close();
+      assert.throws(() => {
+        new DB(dbPath, {
+          dim,
+          producer: { modelId: 'other', point: 'p', dim, dtype: DTYPE_FLOAT32 },
+        });
+      }, /producer mismatch:/);
+      cleanup(dbPath);
+    });
+
+    it('dim 2048 and fp16 4096 with maxElements 16', () => {
+      const p2048 = createTempDir();
+      const dim2048 = 2048;
+      const db1 = new DB(p2048, { dim: dim2048, maxElements: 16 });
+      const v = randomUnitVector(dim2048, 903);
+      db1.put(v, 'wide');
+      assert.strictEqual(db1.search(v, 1)[0].id, 0);
+      db1.close();
+      cleanup(p2048);
+
+      const p4096 = createTempDir();
+      const dim4096 = 4096;
+      const prod = {
+        modelId: 'org/model',
+        point: 'layer.24',
+        dim: dim4096,
+        dtype: DTYPE_FLOAT16,
+      };
+      const db2 = new DB(p4096, { dim: dim4096, maxElements: 16, dtype: DTYPE_FLOAT16, producer: prod });
+      const v2 = randomUnitVector(dim4096, 904);
+      db2.put(v2);
+      assert.strictEqual(db2.search(v2, 1)[0].id, 0);
+      db2.close();
+      cleanup(p4096);
+    });
+  });
+
   describe('Persistence', () => {
     let dbPath;
 

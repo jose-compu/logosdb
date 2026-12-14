@@ -41,6 +41,66 @@ static std::vector<float> JsValueToFloatVector(Napi::Env env, const Napi::Value&
     throw Napi::TypeError::New(env, "Expected Float32Array or number[]");
 }
 
+static bool ParseProducer(
+    const Napi::Object& options, int dim, int dtype, logosdb_options_t* opts, Napi::Env env)
+{
+    if (!options.Has("producer"))
+        return true;
+    Napi::Value pv = options.Get("producer");
+    if (pv.IsNull() || pv.IsUndefined())
+        return true;
+    if (!pv.IsObject())
+    {
+        Napi::TypeError::New(env, "producer must be an object").ThrowAsJavaScriptException();
+        return false;
+    }
+    Napi::Object po = pv.As<Napi::Object>();
+    if (!po.Has("modelId") || !po.Get("modelId").IsString() || !po.Has("point") ||
+        !po.Get("point").IsString())
+    {
+        Napi::TypeError::New(env, "producer requires modelId and point strings")
+            .ThrowAsJavaScriptException();
+        return false;
+    }
+    std::string modelId = po.Get("modelId").As<Napi::String>().Utf8Value();
+    std::string point = po.Get("point").As<Napi::String>().Utf8Value();
+    int pdim = dim;
+    if (po.Has("dim"))
+        pdim = po.Get("dim").As<Napi::Number>().Int32Value();
+    int pdtype = dtype;
+    if (po.Has("dtype"))
+        pdtype = po.Get("dtype").As<Napi::Number>().Int32Value();
+    logosdb_producer_t p{};
+    p.model_id = modelId.c_str();
+    p.point = point.c_str();
+    p.dim = pdim;
+    p.dtype = pdtype;
+    if (logosdb_options_set_producer(opts, &p) != 0)
+    {
+        Napi::TypeError::New(env, "Invalid producer (dtype must be DTYPE_FLOAT32 or DTYPE_FLOAT16)")
+            .ThrowAsJavaScriptException();
+        return false;
+    }
+    return true;
+}
+
+static Napi::Object ProducerToJs(Napi::Env env, const logosdb_t* db)
+{
+    char model[257];
+    char point[129];
+    int d = 0;
+    int dt = 0;
+    const int rc = logosdb_producer_get(db, model, sizeof(model), point, sizeof(point), &d, &dt);
+    if (rc != 1)
+        return env.Null().As<Napi::Object>();
+    Napi::Object o = Napi::Object::New(env);
+    o.Set("modelId", Napi::String::New(env, model));
+    o.Set("point", Napi::String::New(env, point));
+    o.Set("dim", Napi::Number::New(env, d));
+    o.Set("dtype", Napi::Number::New(env, dt));
+    return o;
+}
+
 static bool EmbeddingValueIsValid(const Napi::Value& val)
 {
     return val.IsArray() || (val.IsTypedArray() &&
@@ -491,6 +551,8 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
                             InstanceMethod("sync", &DBWrapper::Sync),
                             InstanceMethod("stats", &DBWrapper::Stats),
                             InstanceMethod("setEfSearch", &DBWrapper::SetEfSearch),
+                            InstanceMethod("producer", &DBWrapper::Producer),
+                            InstanceMethod("checkProducer", &DBWrapper::CheckProducer),
                             InstanceMethod("close", &DBWrapper::Close),
                         });
 
@@ -571,10 +633,14 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             }
             if (options.Has("randomSeed"))
             {
-                random_seed = static_cast<size_t>(
-                    options.Get("randomSeed").As<Napi::Number>().Int64Value());
+                random_seed =
+                    static_cast<size_t>(options.Get("randomSeed").As<Napi::Number>().Int64Value());
             }
         }
+
+        Napi::Object options_obj = (info.Length() > 1 && info[1].IsObject())
+                                       ? info[1].As<Napi::Object>()
+                                       : Napi::Object::New(env);
 
         // Create options
         logosdb_options_t* opts = logosdb_options_create();
@@ -594,6 +660,12 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         }
         logosdb_options_set_max_text(opts, max_text);
         logosdb_options_set_exclusive(opts, exclusive);
+
+        if (!ParseProducer(options_obj, dim, dtype, opts, env))
+        {
+            logosdb_options_destroy(opts);
+            return;
+        }
 
         char* err = nullptr;
         db_ = logosdb_open(path.c_str(), opts, &err);
@@ -1522,6 +1594,55 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
         obj.Set("tombstone_ratio", Napi::Number::New(env, s.tombstone_ratio));
         obj.Set("compact_hint", Napi::Boolean::New(env, s.compact_hint != 0));
         return obj;
+    }
+
+    Napi::Value Producer(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (!db_)
+            throw Napi::Error::New(env, "Database is closed");
+        Napi::Value v = ProducerToJs(env, db_);
+        if (v.IsNull())
+            return env.Null();
+        return v;
+    }
+
+    Napi::Value CheckProducer(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (!db_)
+            throw Napi::Error::New(env, "Database is closed");
+        if (info.Length() < 1 || !info[0].IsObject())
+            throw Napi::TypeError::New(env, "checkProducer(producer) expected");
+        Napi::Object po = info[0].As<Napi::Object>();
+        logosdb_stats_t st{};
+        logosdb_stats(db_, &st);
+        int pdim = dim_;
+        if (po.Has("dim"))
+            pdim = po.Get("dim").As<Napi::Number>().Int32Value();
+        int pdtype = static_cast<int>(st.storage_dtype);
+        if (po.Has("dtype"))
+            pdtype = po.Get("dtype").As<Napi::Number>().Int32Value();
+        logosdb_producer_t p{};
+        p.model_id = po.Get("modelId").As<Napi::String>().Utf8Value().c_str();
+        p.point = po.Get("point").As<Napi::String>().Utf8Value().c_str();
+        p.dim = pdim;
+        p.dtype = pdtype;
+        std::string model_store = po.Get("modelId").As<Napi::String>().Utf8Value();
+        std::string point_store = po.Get("point").As<Napi::String>().Utf8Value();
+        p.model_id = model_store.c_str();
+        p.point = point_store.c_str();
+        char* err = nullptr;
+        if (logosdb_check_producer(db_, &p, &err) != 0)
+        {
+            std::string msg = err ? err : "producer mismatch";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, msg);
+        }
+        if (err)
+            free(err);
+        return env.Undefined();
     }
 
     Napi::Value SetEfSearch(const Napi::CallbackInfo& info)
