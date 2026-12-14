@@ -78,6 +78,8 @@ export interface DbStats {
   update_success: number;
   update_failed: number;
   sync_calls: number;
+  /** Current HNSW query beam (runtime + open-time default). */
+  ef_search: number;
 }
 
 export interface TsRangeOptions {
@@ -153,6 +155,8 @@ export class DB {
       tsFrom?: string;
       tsTo?: string;
       skipEmptyTs?: boolean;
+      /** Per-query HNSW beam (1..4096); omitted uses the database value. */
+      efSearch?: number;
     },
   ): SearchHit[];
   searchBatch(
@@ -165,16 +169,30 @@ export class DB {
       tsFrom?: string;
       tsTo?: string;
       skipEmptyTs?: boolean;
+      efSearch?: number;
     },
   ): { ids: (number | null)[][]; scores: number[][] };
   getMany(ids: number[]): Float32Array;
+
+  /** Set the stored HNSW query beam (1..4096). */
+  setEfSearch(ef: number): void;
 
   indexCapacity(): number;
 
   searchAsync(queryEmbedding: FloatVector, topK?: number): Promise<SearchHit[]>;
   searchAsync(
     queryEmbedding: FloatVector,
-    options: { topK?: number },
+    options: {
+      topK?: number;
+      k?: number;
+      allow?: number[];
+      deny?: number[];
+      minScore?: number;
+      tsFrom?: string;
+      tsTo?: string;
+      skipEmptyTs?: boolean;
+      efSearch?: number;
+    },
   ): Promise<SearchHit[]>;
   putBatchAsync(
     embeddings: FloatVector,
@@ -192,6 +210,7 @@ export class DB {
       tsFrom?: string;
       tsTo?: string;
       skipEmptyTs?: boolean;
+      efSearch?: number;
     },
   ): Promise<{ ids: (number | null)[][]; scores: number[][] }>;
 

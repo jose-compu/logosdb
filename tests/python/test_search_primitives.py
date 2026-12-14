@@ -46,6 +46,27 @@ def test_get_many(db):
     assert np.allclose(many[1], one.embedding, atol=1e-4)
 
 
+def test_set_ef_search_updates_stats(db):
+    d, _ = db
+    d.set_ef_search(48)
+    assert d.stats()["ef_search"] == 48
+
+
+def test_per_query_ef_search_without_other_filters(db):
+    d, vecs = db
+    hits = d.search(vecs[0], top_k=3, ef_search=16)
+    assert len(hits) >= 1
+    assert d.stats()["ef_search"] == 32
+
+
+def test_invalid_ef_search_raises(db):
+    d, vecs = db
+    with pytest.raises(RuntimeError, match="ef_search"):
+        d.set_ef_search(0)
+    with pytest.raises(RuntimeError, match="ef_search"):
+        d.search(vecs[0], top_k=2, ef_search=5000)
+
+
 def test_search_batch_matches_search_allow_tombstone(tmp_path):
     path = tmp_path / "batch_tomb"
     d = logosdb.DB(str(path), dim=8, ef_search=32)

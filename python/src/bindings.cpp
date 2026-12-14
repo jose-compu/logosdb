@@ -278,6 +278,11 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
              "Fetch a live row by id. Returns Row(id, embedding, text, timestamp). "
              "Raises RuntimeError if the id is out of range or tombstoned.")
 
+        .def("set_ef_search",
+             &logosdb::DB::set_ef_search,
+             py::arg("ef"),
+             "Set the stored HNSW query beam (1..4096).")
+
         .def(
             "search",
             [](logosdb::DB& self,
@@ -288,12 +293,13 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                py::object min_score,
                const std::string& ts_from,
                const std::string& ts_to,
-               bool skip_empty_ts)
+               bool skip_empty_ts,
+               py::object ef_search)
             {
                 auto qv = to_vector(query, "query");
                 const bool use_filter =
                     !(allow.is_none() && deny.is_none() && min_score.is_none() && ts_from.empty() &&
-                      ts_to.empty() && !skip_empty_ts);
+                      ts_to.empty() && !skip_empty_ts && ef_search.is_none());
                 if (!use_filter)
                 {
                     py::gil_scoped_release release;
@@ -328,6 +334,8 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                 if (!ts_to.empty())
                     f.ts_to = ts_to.c_str();
                 f.skip_empty_ts = skip_empty_ts ? 1 : 0;
+                if (!ef_search.is_none())
+                    f.ef_search = ef_search.cast<int>();
                 py::gil_scoped_release release;
                 return self.search_filtered(qv, top_k, f);
             },
@@ -340,6 +348,7 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
             py::arg("ts_from") = "",
             py::arg("ts_to") = "",
             py::arg("skip_empty_ts") = false,
+            py::arg("ef_search") = py::none(),
             "Top-k search, optionally with id/score/timestamp filters.")
 
         .def(
@@ -352,7 +361,8 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                py::object min_score,
                const std::string& ts_from,
                const std::string& ts_to,
-               bool skip_empty_ts)
+               bool skip_empty_ts,
+               py::object ef_search)
             {
                 auto buf = queries.request();
                 if (buf.ndim != 2)
@@ -392,6 +402,8 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                 if (!ts_to.empty())
                     f.ts_to = ts_to.c_str();
                 f.skip_empty_ts = skip_empty_ts ? 1 : 0;
+                if (!ef_search.is_none())
+                    f.ef_search = ef_search.cast<int>();
                 logosdb::DB::SearchBatchResult batch;
                 {
                     py::gil_scoped_release release;
@@ -416,6 +428,7 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
             py::arg("ts_from") = "",
             py::arg("ts_to") = "",
             py::arg("skip_empty_ts") = false,
+            py::arg("ef_search") = py::none(),
             "Batch filtered search; returns (ids, scores) shaped (n, k).")
 
         .def(
@@ -447,13 +460,10 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
                const std::string& ts_from,
                const std::string& ts_to,
                int candidate_k,
-               bool skip_empty_ts) {
-                return self.search_ts_range(to_vector(query, "query"),
-                                            top_k,
-                                            ts_from,
-                                            ts_to,
-                                            candidate_k,
-                                            skip_empty_ts);
+               bool skip_empty_ts)
+            {
+                return self.search_ts_range(
+                    to_vector(query, "query"), top_k, ts_from, ts_to, candidate_k, skip_empty_ts);
             },
             py::arg("query"),
             py::arg("top_k") = 5,
@@ -511,6 +521,7 @@ Returns:
                 d["update_success"] = s.update_success;
                 d["update_failed"] = s.update_failed;
                 d["sync_calls"] = s.sync_calls;
+                d["ef_search"] = s.ef_search;
                 return d;
             },
             "Operation counters and store health fields.")
