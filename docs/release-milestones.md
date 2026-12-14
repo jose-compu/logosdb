@@ -46,6 +46,10 @@ Past releases are summarized in the [CHANGELOG](../CHANGELOG) and the [closed mi
   * [#209](https://github.com/jose-compu/logosdb/issues/209) — Default HNSW `ef_search` raised to **1600** after a 100k-vector recall sweep (recall@10 on the 100k fixture went from about 0.24 to 0.95).
   * [#197](https://github.com/jose-compu/logosdb/issues/197) runtime/per-query `ef_search`; [#198](https://github.com/jose-compu/logosdb/issues/198) stats capacity and compaction hint. `logosdb-mcp-server` **1.4.10**, Codex plugin **0.3.3**.
 
+### **SHIPPED** [1.12.0](https://github.com/jose-compu/logosdb/releases/tag/v1.12.0) — minor — Neuralese memory
+
+  * [#203](https://github.com/jose-compu/logosdb/issues/203) producer tag sidecar, vector-only rows, wide dims and fp16, MCP neuralese tools. `logosdb-mcp-server` **1.4.12**, Codex plugin **0.3.5**.
+
 ### **SHIPPED** [1.11.0](https://github.com/jose-compu/logosdb/releases/tag/v1.11.0) — minor — hardening
 
   * [#166](https://github.com/jose-compu/logosdb/issues/166) search caps; [#167](https://github.com/jose-compu/logosdb/issues/167) fuzz harnesses; [#168](https://github.com/jose-compu/logosdb/issues/168) `max_text` / exclusive flock; [#169](https://github.com/jose-compu/logosdb/issues/169) `random_seed`; [#111](https://github.com/jose-compu/logosdb/issues/111) Python adapter audit. `logosdb-mcp-server` **1.4.11**, Codex plugin **0.3.4**.

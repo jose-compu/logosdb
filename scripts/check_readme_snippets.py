@@ -10,9 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
-PY_VER = os.environ.get("LOGOSDB_PY_VERSION", "1.11.0")
-NODE_VER = os.environ.get("LOGOSDB_NODE_VERSION", "1.11.0")
-MCP_VER = os.environ.get("LOGOSDB_MCP_VERSION", "1.4.11")
+PY_VER = os.environ.get("LOGOSDB_PY_VERSION", "1.12.0")
+NODE_VER = os.environ.get("LOGOSDB_NODE_VERSION", "1.12.0")
+MCP_VER = os.environ.get("LOGOSDB_MCP_VERSION", "1.4.12")
 RUN_MINILM = os.environ.get("RUN_MINILM", "0") == "1"
 
 
