@@ -2034,7 +2034,10 @@ TEST_SUITE("producer")
         o.dim = dim;
         o.has_producer = true;
         o.producer = {"a", "b", dim, LOGOSDB_DTYPE_FLOAT32};
-        { logosdb::DB db(path, o); db.put(unit_vec(dim, 14001), {}); }
+        {
+            logosdb::DB db(path, o);
+            db.put(unit_vec(dim, 14001), {});
+        }
         logosdb::Options bad = o;
         bad.producer.model_id = "other";
         CHECK_THROWS_AS(logosdb::DB(path, bad), std::runtime_error);
@@ -2046,7 +2049,10 @@ TEST_SUITE("producer")
         std::string path = tmp_path("logosdb_test_producer_no_tag");
         std::filesystem::remove_all(path);
         const int dim = 32;
-        { logosdb::DB db(path, {.dim = dim}); db.put(unit_vec(dim, 15001), "t"); }
+        {
+            logosdb::DB db(path, {.dim = dim});
+            db.put(unit_vec(dim, 15001), "t");
+        }
         logosdb::Options o{};
         o.dim = dim;
         o.has_producer = true;
@@ -2101,7 +2107,7 @@ TEST_SUITE("producer")
         float rel = 0.0f;
         for (int i = 0; i < dim; ++i)
             rel += std::fabs(row.embedding[static_cast<size_t>(i)] - v[static_cast<size_t>(i)]) /
-                  (std::fabs(v[static_cast<size_t>(i)]) + 1e-6f);
+                   (std::fabs(v[static_cast<size_t>(i)]) + 1e-6f);
         rel /= static_cast<float>(dim);
         CHECK(rel < 1e-3f);
         auto hits = db.search(v, 1);
@@ -2121,7 +2127,10 @@ TEST_SUITE("producer")
         o.dim = dim;
         o.has_producer = true;
         o.producer = {"cm", "cp", dim, LOGOSDB_DTYPE_FLOAT32};
-        { logosdb::DB db(src, o); db.put(unit_vec(dim, 18001), "hi"); }
+        {
+            logosdb::DB db(src, o);
+            db.put(unit_vec(dim, 18001), "hi");
+        }
         logosdb::compact(src, dst);
         CHECK(std::filesystem::exists(dst + "/producer.json"));
         logosdb::DB out(dst, {.dim = dim});
@@ -2139,7 +2148,10 @@ TEST_SUITE("producer")
         std::filesystem::remove_all(src);
         std::filesystem::remove_all(dst);
         const int dim = 32;
-        { logosdb::DB db(src, {.dim = dim}); db.put(unit_vec(dim, 19001), "t"); }
+        {
+            logosdb::DB db(src, {.dim = dim});
+            db.put(unit_vec(dim, 19001), "t");
+        }
         logosdb::compact(src, dst);
         CHECK(!std::filesystem::exists(dst + "/producer.json"));
         std::filesystem::remove_all(src);

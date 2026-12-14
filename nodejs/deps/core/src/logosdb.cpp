@@ -312,9 +312,8 @@ static bool load_producer_json(const std::string& path, ProducerTag& out, std::s
     }
 }
 
-static bool write_producer_json_atomic(const std::string& db_path,
-                                       const ProducerTag& tag,
-                                       std::string& err)
+static bool
+write_producer_json_atomic(const std::string& db_path, const ProducerTag& tag, std::string& err)
 {
     const char* dt = dtype_to_producer_string(tag.dtype);
     if (!dt)
@@ -380,10 +379,10 @@ static ProducerTag resolve_open_producer(const logosdb_options_t* opts, std::str
     p.model_id = opts->producer_model_id;
     p.point = opts->producer_point;
     p.dim = opts->producer_dim > 0 ? opts->producer_dim : opts->dim;
-    p.dtype =
-        (opts->producer_dtype == LOGOSDB_DTYPE_FLOAT32 || opts->producer_dtype == LOGOSDB_DTYPE_FLOAT16)
-            ? opts->producer_dtype
-            : opts->dtype;
+    p.dtype = (opts->producer_dtype == LOGOSDB_DTYPE_FLOAT32 ||
+               opts->producer_dtype == LOGOSDB_DTYPE_FLOAT16)
+                  ? opts->producer_dtype
+                  : opts->dtype;
     p.present = true;
     if (p.dtype != LOGOSDB_DTYPE_FLOAT32 && p.dtype != LOGOSDB_DTYPE_FLOAT16)
     {

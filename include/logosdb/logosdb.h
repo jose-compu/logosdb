@@ -112,7 +112,8 @@ extern "C"
                              int* dtype);
     /* 0 = no tag, 1 = written, -1 = buffer too small or null db. */
 
-    int logosdb_check_producer(const logosdb_t* db, const logosdb_producer_t* producer, char** errptr);
+    int
+    logosdb_check_producer(const logosdb_t* db, const logosdb_producer_t* producer, char** errptr);
     /* 0 match, -1 mismatch (*errptr allocated). */
 
     /* ── Lifecycle ─────────────────────────────────────────────────────── */
@@ -503,8 +504,7 @@ class DB
             if (logosdb_options_set_producer(o, &p) != 0)
             {
                 logosdb_options_destroy(o);
-                throw std::runtime_error(
-                    "logosdb_options_set_producer: invalid producer fields");
+                throw std::runtime_error("logosdb_options_set_producer: invalid producer fields");
             }
         }
         char* err = nullptr;
@@ -827,7 +827,8 @@ class DB
         char point[129];
         int d = 0;
         int dt = 0;
-        const int rc = logosdb_producer_get(db_, model, sizeof(model), point, sizeof(point), &d, &dt);
+        const int rc =
+            logosdb_producer_get(db_, model, sizeof(model), point, sizeof(point), &d, &dt);
         if (rc == 0)
             return std::nullopt;
         if (rc < 0)
