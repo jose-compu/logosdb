@@ -162,6 +162,7 @@ class VectorClient:
         vectors: NDArray[np.float32],
         metadatas: list[dict] | None = None,
         texts: list[str] | None = None,
+        refs: list[str | None] | None = None,
         namespace: str | None = None,
     ) -> list[str]:
         if len(ids) == 0:
@@ -180,6 +181,8 @@ class VectorClient:
             metadatas = [{} for _ in ids]
         if texts is None:
             texts = ["" for _ in ids]
+        if refs is None:
+            refs = [None for _ in ids]
 
         out_ids: list[str] = []
         new_vecs: list[NDArray[np.float32]] = []
@@ -187,8 +190,8 @@ class VectorClient:
         new_ts: list[str] = []
         new_ext: list[str] = []
 
-        for ext_id, row_vec, meta, text in zip(ids, vec, metadatas, texts):
-            stored, timestamp = self._prepare_stored(ext_id, text, meta)
+        for ext_id, row_vec, meta, text, ref in zip(ids, vec, metadatas, texts, refs):
+            stored, timestamp = self._prepare_stored(ext_id, text, meta, ref=ref)
             if ext_id in state.ext_to_row:
                 row_id = state.ext_to_row[ext_id]
                 new_row = int(

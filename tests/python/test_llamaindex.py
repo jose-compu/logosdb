@@ -11,8 +11,19 @@ import pytest
 # Skip all tests if llama-index is not installed
 pytest.importorskip("llama_index")
 
-from llama_index.core.schema import TextNode, MetadataMode
-from llama_index.core.vector_stores.types import VectorStoreQuery
+from llama_index.core.schema import (
+    MetadataMode,
+    NodeRelationship,
+    RelatedNodeInfo,
+    TextNode,
+)
+from llama_index.core.vector_stores.types import (
+    BasePydanticVectorStore,
+    FilterOperator,
+    MetadataFilter,
+    MetadataFilters,
+    VectorStoreQuery,
+)
 
 from logosdb import LogosDBIndex
 
@@ -39,7 +50,7 @@ class TestLogosDBIndex:
     def test_init(self, temp_db_path):
         """Test store initialization."""
         store = LogosDBIndex(uri=temp_db_path, dim=128)
-        assert store._dim == 128
+        assert store.dim == 128
         assert len(store) == 0
         assert store.count() == 0
 
@@ -230,12 +241,12 @@ class TestLogosDBIndex:
         assert len(results.nodes) == 1
 
     def test_node_id_in_results(self, temp_db_path):
-        """Test that returned nodes have proper IDs."""
+        """Test that returned ids match node id_."""
         store = LogosDBIndex(uri=temp_db_path, dim=128)
 
         nodes = [
-            TextNode(text="first", embedding=make_embedding(128, 600)),
-            TextNode(text="second", embedding=make_embedding(128, 601)),
+            TextNode(id_="node-a", text="first", embedding=make_embedding(128, 600)),
+            TextNode(id_="node-b", text="second", embedding=make_embedding(128, 601)),
         ]
         store.add(nodes)
 
@@ -246,9 +257,7 @@ class TestLogosDBIndex:
         results = store.query(query)
 
         assert len(results.ids) == 2
-        # IDs should be string representations of row IDs (0, 1)
-        assert results.ids[0] in ["0", "1"]
-        assert results.ids[1] in ["0", "1"]
+        assert set(results.ids) == {"node-a", "node-b"}
 
     def test_persist_is_noop(self, temp_db_path):
         """Test that persist() is a no-op (LogosDB is already persisted)."""
@@ -265,17 +274,88 @@ class TestLogosDBIndex:
             store.clear()
 
     def test_get_returns_none(self, temp_db_path):
-        """Test that get() returns None (requires external docstore)."""
         store = LogosDBIndex(uri=temp_db_path, dim=128)
-
-        result = store.get("0")
-        assert result is None
+        node = TextNode(id_="live", text="t", embedding=make_embedding(128, 700))
+        store.add([node])
+        got = store.get("live")
+        assert got is not None
+        assert got.text == "t"
+        assert store.get("missing") is None
 
     def test_client_returns_db(self, temp_db_path):
-        """Test that client() returns the underlying DB."""
         store = LogosDBIndex(uri=temp_db_path, dim=128)
-
-        db = store.client()
+        db = store.client
         assert db is not None
-        assert hasattr(db, 'put')
-        assert hasattr(db, 'search')
+        v = make_embedding(128, 701)
+        db.put(np.array(v, dtype=np.float32), text="x")
+        assert db.count_live() == 1
+
+    def test_category_metadata_round_trip(self, temp_db_path):
+        store = LogosDBIndex(uri=temp_db_path, dim=128)
+        node = TextNode(
+            id_="n1",
+            text="doc",
+            embedding=make_embedding(128, 710),
+            metadata={"category": "science"},
+        )
+        store.add([node])
+        hit = store.get("n1")
+        assert hit.metadata.get("category") == "science"
+
+    def test_equality_metadata_filter(self, temp_db_path):
+        store = LogosDBIndex(uri=temp_db_path, dim=128)
+        store.add(
+            [
+                TextNode(
+                    id_="a",
+                    text="one",
+                    embedding=make_embedding(128, 720),
+                    metadata={"category": "a"},
+                ),
+                TextNode(
+                    id_="b",
+                    text="two",
+                    embedding=make_embedding(128, 721),
+                    metadata={"category": "b"},
+                ),
+            ]
+        )
+        query = VectorStoreQuery(
+            query_embedding=make_embedding(128, 720),
+            similarity_top_k=5,
+            filters=MetadataFilters(
+                filters=[MetadataFilter(key="category", value="a", operator=FilterOperator.EQ)]
+            ),
+        )
+        results = store.query(query)
+        assert len(results.ids) == 1
+        assert results.ids[0] == "a"
+
+    def test_delete_by_ref_doc_id(self, temp_db_path):
+        store = LogosDBIndex(uri=temp_db_path, dim=128)
+        rel = {
+            NodeRelationship.SOURCE: RelatedNodeInfo(node_id="book"),
+        }
+        store.add(
+            [
+                TextNode(
+                    id_="c1",
+                    text="c1",
+                    embedding=make_embedding(128, 730),
+                    relationships=rel,
+                ),
+                TextNode(
+                    id_="c2",
+                    text="c2",
+                    embedding=make_embedding(128, 731),
+                    relationships=rel,
+                ),
+            ]
+        )
+        assert len(store) == 2
+        store.delete("book")
+        assert len(store) == 0
+
+    def test_is_base_pydantic_vector_store(self, temp_db_path):
+        store = LogosDBIndex(uri=temp_db_path, dim=128)
+        assert isinstance(store, BasePydanticVectorStore)
