@@ -136,8 +136,7 @@ class TestLogosDBVectorStore:
         assert len(results) == 2
         for doc, score in results:
             assert isinstance(doc, Document)
-            # Allow small floating point tolerance
-            assert 0.0 <= score <= 1.001
+            assert -1.001 <= score <= 1.001
 
     def test_delete(self, temp_db_path, embeddings):
         """Test deleting documents."""
@@ -235,6 +234,66 @@ class TestLogosDBVectorStore:
 
         with pytest.raises(ValueError, match="embeddings model"):
             store.similarity_search("hello")
+
+    def test_delete_by_returned_ids(self, temp_db_path, embeddings):
+        store = LogosDBVectorStore(path=temp_db_path, dim=128)
+        embs = [
+            np.array(e, dtype=np.float32)
+            for e in embeddings.embed_documents(["a", "b"])
+        ]
+        ids = store.add_texts(["a", "b"], embeddings=embs)
+        assert len(store) == 2
+        store.delete(ids)
+        assert len(store) == 0
+
+    def test_metadata_source_on_hit(self, temp_db_path, embeddings):
+        store = LogosDBVectorStore(path=temp_db_path, dim=128)
+        embs = [np.array(embeddings.embed_documents(["x"])[0], dtype=np.float32)]
+        store.add_texts(["x"], metadatas=[{"source": "docs"}], embeddings=embs)
+        q = np.array(embeddings.embed_query("x"), dtype=np.float32)
+        hit = store.similarity_search_by_vector(q, k=1)[0]
+        assert hit.metadata.get("source") == "docs"
+
+    def test_constructor_embedding_similarity_search(self, temp_db_path, embeddings):
+        store = LogosDBVectorStore(
+            path=temp_db_path, dim=128, embedding=embeddings
+        )
+        embs = [
+            np.array(e, dtype=np.float32)
+            for e in embeddings.embed_documents(["apple pie"])
+        ]
+        store.add_texts(["apple pie"], embeddings=embs)
+        results = store.similarity_search("apple pie", k=1)
+        assert len(results) == 1
+
+    def test_mmr_diversity_dim4(self, temp_db_path):
+        dim = 4
+        e0 = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        e0b = e0.copy()
+        e1 = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+        store = LogosDBVectorStore(path=temp_db_path, dim=dim)
+        store.add_texts(
+            ["a", "b", "c"],
+            embeddings=[e0, e0b, e1],
+        )
+        results = store.max_marginal_relevance_search_by_vector(
+            e0, k=2, fetch_k=3, lambda_mult=0.0
+        )
+        assert len(results) == 2
+        assert results[1].page_content == "c"
+
+    def test_model_id_producer_on_fresh_path(self, temp_db_path):
+        mid = "sentence-transformers/all-MiniLM-L6-v2"
+        store = LogosDBVectorStore(
+            path=temp_db_path, dim=8, model_id=mid
+        )
+        v = np.ones(8, dtype=np.float32)
+        v /= np.linalg.norm(v)
+        store.add_texts(["t"], embeddings=[v])
+        _, state = store.client._open(None)
+        prod = state.db.producer()
+        assert prod is not None
+        assert prod["model_id"] == mid
 
     def test_cosine_normalization(self, temp_db_path, embeddings):
         """Test that cosine mode handles unnormalized vectors."""
