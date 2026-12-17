@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 from numpy.typing import NDArray
@@ -57,10 +57,10 @@ def _open_db_producer(
 @dataclass
 class VectorRecord:
     id: str
-    score: float | None
+    score: Optional[float]
     metadata: dict
     text: str
-    vector: NDArray[np.float32] | None
+    vector: Optional[NDArray[np.float32]]
     namespace: str
 
 
