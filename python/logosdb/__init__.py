@@ -18,6 +18,7 @@ from ._core import (
     DTYPE_FLOAT32, DTYPE_FLOAT16, DTYPE_INT8,
     compact,
 )
+from .vector_client import VectorClient, VectorRecord
 
 # LangChain adapter is available as optional import
 try:
@@ -46,6 +47,7 @@ __all__ = [
     "DIST_IP", "DIST_COSINE", "DIST_L2",
     "DTYPE_FLOAT32", "DTYPE_FLOAT16", "DTYPE_INT8",
     "compact",
+    "VectorClient", "VectorRecord",
 ]
 
 if LANGCHAIN_AVAILABLE:
