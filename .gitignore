@@ -46,3 +46,4 @@ product/
 # BreadBowl SciFact benchmark (local only)
 benchmarks/breadbowl/work/
 benchmarks/breadbowl/**/*.zip
+.venv/

@@ -1,19 +1,27 @@
 {
   "name": "logosdb",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Fast semantic vector database (HNSW + mmap) - Node.js bindings",
   "main": "lib/index.js",
   "types": "types/index.d.ts",
   "exports": {
-    ".": { "types": "./types/index.d.ts", "default": "./lib/index.js" },
-    "./langchain": { "types": "./types/langchain.d.ts", "default": "./lib/langchain.js" },
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./langchain": {
+      "types": "./types/langchain.d.ts",
+      "default": "./lib/langchain.js"
+    },
     "./package.json": "./package.json"
   },
   "peerDependencies": {
     "@langchain/core": ">=0.3.0"
   },
   "peerDependenciesMeta": {
-    "@langchain/core": { "optional": true }
+    "@langchain/core": {
+      "optional": true
+    }
   },
   "config": {
     "runtime": "napi",

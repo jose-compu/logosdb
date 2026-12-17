@@ -1,0 +1,22 @@
+{
+  "core_version": "1.13.0",
+  "mcp_version": "1.4.13",
+  "n8n_version": "1.0.3",
+  "date": "2026-12-17",
+  "prev_tag": "v1.12.0",
+  "release_kind": "Minor",
+  "issue": [123, 125, 126, 127],
+  "issue_title": "Framework adapters",
+  "title": "Framework adapters: VectorClient and LangChain, LlamaIndex, LangChain.js",
+  "change_summary": "Python `VectorClient` (upsert, query, fetch, delete, stats) with namespace subdirectories and metadata tag suffixes on stored text. LangChain and LlamaIndex optional extras use caller ids so delete matches add. Node `logosdb/langchain` adds LangChain.js with optional `@langchain/core`. On-disk format unchanged; `producer.json` is written only when a new namespace opens with a model id. Adapter bench on N=10000 dim=384: VectorClient upsert 290 vec/s, query p50 5.25 ms / p95 5.39 ms (see PR for full table).",
+  "bindings_note": "Tags live in the text field; legacy directories without producer.json unchanged. logosdb-mcp-server 1.4.13 depends on logosdb ^1.13.0. Codex plugin 0.3.6.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "One VectorClient for upsert, query, fetch, delete, and stats.",
+  "highlights": [
+    {"name": "VectorClient", "desc": "Namespaces as subdirectories. Caller ids and metadata round-trip."},
+    {"name": "LangChain and LlamaIndex", "desc": "Optional extras. Delete by returned id. Equality metadata filters."},
+    {"name": "LangChain.js", "desc": "logosdb/langchain subpath. Peer dependency stays optional."}
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}

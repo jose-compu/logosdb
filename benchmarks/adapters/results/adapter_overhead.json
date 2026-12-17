@@ -1,0 +1,33 @@
+{
+  "n": 10000,
+  "dim": 384,
+  "top_k": 10,
+  "queries": 100,
+  "ef_search": 1600,
+  "rows": [
+    {
+      "path": "DB.put_batch / DB.search",
+      "upsert_vec_per_s": 289.8607653376029,
+      "query_p50_ms": 5.114355999921827,
+      "query_p95_ms": 5.25505100040391
+    },
+    {
+      "path": "VectorClient.upsert / VectorClient.query",
+      "upsert_vec_per_s": 289.92891216418843,
+      "query_p50_ms": 5.246702000022196,
+      "query_p95_ms": 5.390059999626828
+    },
+    {
+      "path": "LangChain add_texts / similarity_search_by_vector",
+      "upsert_vec_per_s": 290.2123664176599,
+      "query_p50_ms": 5.3081290000136505,
+      "query_p95_ms": 5.463457000132621
+    },
+    {
+      "path": "LlamaIndex add / query",
+      "upsert_vec_per_s": 290.0793848402759,
+      "query_p50_ms": 5.3215020000152435,
+      "query_p95_ms": 5.470687000070029
+    }
+  ]
+}

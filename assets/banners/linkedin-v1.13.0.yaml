@@ -1,0 +1,18 @@
+version: "1.13.0"
+title: "Framework adapters"
+date: "2026-12-17"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "One VectorClient for upsert, query, fetch, delete, and stats."
+highlights:
+  - name: "VectorClient"
+    desc: "Namespaces as subdirectories. Caller ids and metadata round-trip."
+  - name: "LangChain and LlamaIndex"
+    desc: "Optional extras. Delete by returned id. Equality metadata filters."
+  - name: "LangChain.js"
+    desc: "logosdb/langchain subpath. Peer dependency stays optional."
+packages:
+  - { label: "PyPI logosdb", version: "1.13.0" }
+  - { label: "npm logosdb", version: "1.13.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.13" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"

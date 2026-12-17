@@ -1,6 +1,6 @@
 [![LogosDB MCP server](https://mcprush.com/badge/logosdb-mcp/card.svg)](https://mcprush.com/to/logosdb-mcp?ref=badge)
 
-[![LogosDB v1.12.0 release banner](assets/banners/linkedin-v1.12.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.12.0)
+[![LogosDB v1.13.0 release banner](assets/banners/linkedin-v1.13.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.13.0)
 
 [![CI](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/logosdb.svg)](https://pypi.org/project/logosdb/)
@@ -8,18 +8,34 @@
 
 LogosDB is an embedded vector database for agent memory and RAG. The C++ core stores vectors in mmap-backed files and searches them with HNSW (hnswlib). Python and Node bindings wrap the same on-disk format. The [`logosdb-mcp-server`](mcp/README.md) package adds a local MCP server for Claude Code, Codex, and other MCP clients.
 
-## Packages (release 1.12.0)
+## Packages (release 1.13.0)
 
 | Package | Version | Install |
 |---------|---------|---------|
-| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.12.0 | `pip install logosdb==1.12.0` |
-| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.12.0 | `npm install logosdb@1.12.0` |
-| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.12 | `npm install logosdb-mcp-server@1.4.12` |
+| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.13.0 | `pip install logosdb==1.13.0` |
+| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.13.0 | `npm install logosdb@1.13.0` |
+| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.13 | `npm install logosdb-mcp-server@1.4.13` |
 | [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.0.3 | `npm install n8n-nodes-logosdb@1.0.3` |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
 
 **Releases:** [GitHub releases](https://github.com/jose-compu/logosdb/releases) and [CHANGELOG](CHANGELOG).
+
+## Framework adapters (1.13.0)
+
+Python optional extras and Node subpath wrap the same on-disk vector DB with caller ids and metadata tags. Usage details: [docs/framework-adapters.md](docs/framework-adapters.md).
+
+```bash
+pip install 'logosdb[langchain]'
+```
+
+```bash
+pip install 'logosdb[llama-index]'
+```
+
+```bash
+npm install logosdb @langchain/core
+```
 
 ## Features
 
@@ -133,12 +149,16 @@ Details: [nodejs/README.md](nodejs/README.md).
 [`logosdb-mcp-server`](mcp/README.md) indexes files and text into namespaced databases on disk. Configure `.claude/mcp.json` (this repo ships an example) or run:
 
 ```bash
-npm install logosdb-mcp-server@1.4.12
+npm install logosdb-mcp-server@1.4.13
 ```
 
 Setup, tools, chunking, and embedding providers are documented in [mcp/README.md](mcp/README.md). Codex users: [plugins/codex-semantic-memory](plugins/codex-semantic-memory/README.md).
 
 ## Roadmap
+
+### **SHIPPED** [1.13.0](https://github.com/jose-compu/logosdb/releases/tag/v1.13.0) — minor — Framework adapters
+
+  * [#123](https://github.com/jose-compu/logosdb/issues/123) VectorClient; [#125](https://github.com/jose-compu/logosdb/issues/125) LangChain; [#126](https://github.com/jose-compu/logosdb/issues/126) LlamaIndex; [#127](https://github.com/jose-compu/logosdb/issues/127) LangChain.js. `logosdb-mcp-server` **1.4.13**, Codex plugin **0.3.6**.
 
 ### **SHIPPED** [1.12.0](https://github.com/jose-compu/logosdb/releases/tag/v1.12.0) — minor — Neuralese memory
 
