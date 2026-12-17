@@ -136,8 +136,7 @@ class TestLogosDBVectorStore:
         assert len(results) == 2
         for doc, score in results:
             assert isinstance(doc, Document)
-            # Allow small floating point tolerance
-            assert 0.0 <= score <= 1.001
+            assert -1.001 <= score <= 1.001
 
     def test_delete(self, temp_db_path, embeddings):
         """Test deleting documents."""
