@@ -306,6 +306,7 @@ jobs:
           npm ci --ignore-scripts -w logosdb -w logosdb-mcp-server
           npm run vendor-core -w logosdb
           npm run build -w logosdb
+          node -e "require('@langchain/core/vectorstores')"
           npm test -w logosdb
 
   npm-mcp:
