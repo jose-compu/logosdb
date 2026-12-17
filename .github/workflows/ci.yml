@@ -407,8 +407,10 @@ jobs:
       - name: Build and install wheel
         run: python -m pip install -v .
 
-      - name: Install pytest
-        run: python -m pip install pytest
+      - name: Install pytest and adapter extras
+        run: |
+          python -m pip install pytest '.[langchain,llama-index]'
+          python -c "import langchain_core, llama_index"
 
       - name: Run Python tests
         run: python -m pytest tests/python/ -v
