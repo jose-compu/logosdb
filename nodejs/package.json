@@ -4,6 +4,17 @@
   "description": "Fast semantic vector database (HNSW + mmap) - Node.js bindings",
   "main": "lib/index.js",
   "types": "types/index.d.ts",
+  "exports": {
+    ".": { "types": "./types/index.d.ts", "default": "./lib/index.js" },
+    "./langchain": { "types": "./types/langchain.d.ts", "default": "./lib/langchain.js" },
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@langchain/core": ">=0.3.0"
+  },
+  "peerDependenciesMeta": {
+    "@langchain/core": { "optional": true }
+  },
   "config": {
     "runtime": "napi",
     "target": "8"
@@ -13,7 +24,7 @@
     "prepublishOnly": "node ./scripts/vendor-core.mjs",
     "install": "prebuild-install --runtime napi --target 8 || node-gyp rebuild -j 1",
     "build": "node-gyp rebuild -j 1",
-    "test": "mocha test/test.js test/search_and_capacity_guide.js",
+    "test": "mocha test/test.js test/search_and_capacity_guide.js test/langchain.test.js",
     "native:prebuild": "prebuild --runtime napi --all --strip",
     "native:prebuild-upload": "prebuild --runtime napi --all --strip --upload-all"
   },
@@ -41,6 +52,7 @@
     "prebuild-install": "npm:@mmomtchev/prebuild-install@^1.0.2"
   },
   "devDependencies": {
+    "@langchain/core": "^0.3.0",
     "mocha": "^10.2.0",
     "node-gyp": "^11.2.0",
     "prebuild": "^12.1.0"

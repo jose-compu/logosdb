@@ -213,6 +213,18 @@ function slotText(passageId, slot) {
 
 Node does not run the PyTorch encoder. Use `examples/python/breadbowl_embed_demo.py` for encode, index, slot search, and `model.score()` rerank.
 
+## LangChain.js
+
+Optional peer dependency `@langchain/core`. Install when using the adapter:
+
+```bash
+npm install logosdb @langchain/core
+```
+
+```javascript
+const { LogosDBVectorStore } = require('logosdb/langchain');
+```
+
                                                              ##License
 
                                                              MIT — see[LICENSE](../ LICENSE)
