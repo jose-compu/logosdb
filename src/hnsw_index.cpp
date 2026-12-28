@@ -296,6 +296,44 @@ bool HnswIndex::add(uint64_t label, const float* vec, std::string& err)
     return true;
 }
 
+bool HnswIndex::replace(uint64_t label, const float* vec, std::string& err)
+{
+    if (!impl_ || !impl_->alg)
+    {
+        err = "index not open";
+        return false;
+    }
+    if (!has_label(label))
+    {
+        err = "replace: label not found in index";
+        return false;
+    }
+    if (is_deleted(label))
+    {
+        err = "replace: label is deleted";
+        return false;
+    }
+    try
+    {
+        if (impl_->distance_metric == DIST_COSINE)
+        {
+            std::vector<float> normalized(vec, vec + impl_->params.dim);
+            l2_normalize(normalized.data(), impl_->params.dim);
+            impl_->alg->addPoint(normalized.data(), (hnswlib::labeltype)label);
+        }
+        else
+        {
+            impl_->alg->addPoint(vec, (hnswlib::labeltype)label);
+        }
+    }
+    catch (const std::exception& e)
+    {
+        err = std::string("hnsw replace: ") + e.what();
+        return false;
+    }
+    return true;
+}
+
 bool HnswIndex::mark_deleted(uint64_t label, std::string& err)
 {
     if (!impl_ || !impl_->alg)

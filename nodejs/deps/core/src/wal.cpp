@@ -114,7 +114,7 @@ bool WriteAheadLog::open(const std::string& path, std::string& err)
                 close();
                 return false;
             }
-            if (entry.state == WALState::PENDING)
+            if (entry.state == WALState::PENDING || entry.state == WALState::PENDING_REPLACE)
             {
                 ++pending_count_;
             }
@@ -147,24 +147,26 @@ void WriteAheadLog::close()
     pending_count_ = 0;
 }
 
-int64_t WriteAheadLog::append_pending(const float* vec,
-                                      int dim,
-                                      const char* text,
-                                      const char* timestamp,
-                                      uint64_t expected_id,
-                                      std::string& err)
+static int64_t append_entry_impl(int fd,
+                                 size_t& pending_count,
+                                 WALState entry_state,
+                                 const float* vec,
+                                 int dim,
+                                 const char* text,
+                                 const char* timestamp,
+                                 uint64_t expected_id,
+                                 std::string& err)
 {
-    if (fd_ < 0)
+    if (fd < 0)
     {
         err = "wal not open";
         return -1;
     }
 
-    // Get current file position (where we'll write this entry)
 #ifdef _WIN32
-    int64_t offset = _lseeki64(fd_, 0, SEEK_END);
+    int64_t offset = _lseeki64(fd, 0, SEEK_END);
 #else
-    off_t offset = ::lseek(fd_, 0, SEEK_END);
+    off_t offset = ::lseek(fd, 0, SEEK_END);
 #endif
     if (offset < 0)
     {
@@ -172,8 +174,8 @@ int64_t WriteAheadLog::append_pending(const float* vec,
         return -1;
     }
 
-    // Write state (PENDING)
-    uint8_t state = static_cast<uint8_t>(WALState::PENDING);
+    uint8_t state = static_cast<uint8_t>(entry_state);
+    int fd_ = fd;
 #ifdef _WIN32
     if (_write(fd_, &state, 1) != 1)
     {
@@ -281,13 +283,40 @@ int64_t WriteAheadLog::append_pending(const float* vec,
         return -1;
     }
 
-    // Sync to ensure WAL entry is durable before we modify stores
-    if (!sync(err))
-    {
-        return -1;
-    }
+    (void)fd_;
+    ++pending_count;
+    return offset;
+}
 
-    ++pending_count_;
+int64_t WriteAheadLog::append_pending(const float* vec,
+                                      int dim,
+                                      const char* text,
+                                      const char* timestamp,
+                                      uint64_t expected_id,
+                                      std::string& err)
+{
+    int64_t offset = append_entry_impl(
+        fd_, pending_count_, WALState::PENDING, vec, dim, text, timestamp, expected_id, err);
+    if (offset < 0)
+        return -1;
+    if (!sync(err))
+        return -1;
+    return offset;
+}
+
+int64_t WriteAheadLog::append_pending_replace(const float* vec,
+                                              int dim,
+                                              const char* text,
+                                              const char* timestamp,
+                                              uint64_t target_id,
+                                              std::string& err)
+{
+    int64_t offset = append_entry_impl(
+        fd_, pending_count_, WALState::PENDING_REPLACE, vec, dim, text, timestamp, target_id, err);
+    if (offset < 0)
+        return -1;
+    if (!sync(err))
+        return -1;
     return offset;
 }
 
@@ -636,8 +665,8 @@ int WriteAheadLog::replay_pending(std::function<bool(const WALEntry&, std::strin
             return -1;
         }
 
-        // Only replay pending entries
-        if (entry.state == WALState::PENDING)
+        // Only replay pending entries (put or replace)
+        if (entry.state == WALState::PENDING || entry.state == WALState::PENDING_REPLACE)
         {
             if (!replay_fn(entry, err))
             {

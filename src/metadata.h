@@ -45,6 +45,9 @@ class MetadataStore
     // or already deleted. `err` is set on failure.
     bool mark_deleted(uint64_t id, std::string& err);
 
+    // Append an in-place metadata replacement for live row `id`.
+    bool replace(uint64_t id, const char* text, const char* timestamp, std::string& err);
+
     size_t count() const { return rows_.size(); }
     size_t deleted_count() const { return num_deleted_; }
 

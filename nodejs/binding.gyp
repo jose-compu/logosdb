@@ -13,6 +13,8 @@
         "deps/core/src/line_parse.cpp",
         "deps/core/src/hnsw_index.cpp",
         "deps/core/src/wal.cpp",
+        "deps/core/src/key_store.cpp",
+        "deps/core/src/payload_store.cpp",
         "deps/core/src/platform.cpp"
       ],
       "include_dirs": [

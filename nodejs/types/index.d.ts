@@ -260,6 +260,31 @@ export class DB {
    * @returns New row ID
    */
   update(id: number, embedding: number[], text?: string, timestamp?: string): number;
+  replace(id: number, embedding: Float32Array | number[], text?: string, timestamp?: string): void;
+  /** Experimental: insert or update a row by external string key (reuses slot on update). */
+  upsertByKey(key: string, embedding: Float32Array | number[], text?: string, timestamp?: string): number;
+  /** Experimental: resolve an external string key to its live row id, or null. */
+  getIdByKey(key: string): number | null;
+  /** Experimental: fetch a live row by external string key. */
+  getByKey(key: string): Row;
+  /** Experimental: delete a live row by external string key. */
+  deleteByKey(key: string): void;
+  /** Experimental: set fixed payload record for a live row id. */
+  setPayload(id: number, payload: { label?: number; y?: number; tagBits?: number | bigint; flags?: number }): void;
+  /** Experimental: get payload record for a live row id, or null if not set. */
+  getPayload(id: number): { label: number; y: number; tagBits: bigint; flags: number } | null;
+  /** Experimental: HNSW search filtered by integer payload predicates. */
+  searchPayload(
+    query: Float32Array | number[],
+    options?: {
+      topK?: number;
+      label?: number;
+      tagBitsAll?: number | bigint;
+      tagBitsAny?: number | bigint;
+      tagBitsNone?: number | bigint;
+      efSearch?: number;
+    },
+  ): SearchHit[];
 
   /**
    * Delete a row by ID

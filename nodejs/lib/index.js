@@ -193,6 +193,73 @@ class DB {
   }
 
   /**
+   * Overwrite an existing live row id in place without consuming a new maxElements slot.
+   */
+  replace(id, embedding, text, timestamp) {
+    this._checkClosed();
+    assertDim(embedding, this.dim(), 'replace');
+    return this._db.replace(id, embedding, text, timestamp);
+  }
+
+  /**
+   * Experimental: insert or update a row by external string key (reuses slot on update).
+   */
+  upsertByKey(key, embedding, text, timestamp) {
+    this._checkClosed();
+    assertDim(embedding, this.dim(), 'upsertByKey');
+    return this._db.upsertByKey(key, embedding, text, timestamp);
+  }
+
+  /**
+   * Experimental: resolve an external string key to its live row id, or null.
+   */
+  getIdByKey(key) {
+    this._checkClosed();
+    return this._db.getIdByKey(key);
+  }
+
+  /**
+   * Experimental: fetch a live row by external string key.
+   */
+  getByKey(key) {
+    this._checkClosed();
+    return this._db.getByKey(key);
+  }
+
+  /**
+   * Experimental: delete a live row by external string key.
+   */
+  deleteByKey(key) {
+    this._checkClosed();
+    return this._db.deleteByKey(key);
+  }
+
+  /**
+   * Experimental: set fixed payload record (label, y, tagBits, flags) for a live row id.
+   */
+  setPayload(id, payload) {
+    this._checkClosed();
+    return this._db.setPayload(id, payload);
+  }
+
+  /**
+   * Experimental: get payload record for a live row id, or null if not set.
+   */
+  getPayload(id) {
+    this._checkClosed();
+    return this._db.getPayload(id);
+  }
+
+  /**
+   * Experimental: HNSW search filtered by integer payload predicates (label, tagBits).
+   */
+  searchPayload(queryEmbedding, options = {}) {
+    this._checkClosed();
+    assertDim(queryEmbedding, this.dim(), 'searchPayload');
+    return this._db.searchPayload(queryEmbedding, options);
+  }
+
+  /**
    * Delete a row by ID
    * @param {number} id - Row ID to delete
    */

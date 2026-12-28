@@ -89,6 +89,56 @@ class DB:
         text: str = "",
         timestamp: str = "",
     ) -> int: ...
+    def replace(
+        self,
+        id: int,
+        embedding: NDArray[np.float32],
+        text: Optional[str] = None,
+        timestamp: Optional[str] = None,
+        *,
+        producer: Optional[dict] = None,
+    ) -> None: ...
+    def upsert_by_key(
+        self,
+        key: str,
+        embedding: NDArray[np.float32],
+        text: str = "",
+        timestamp: str = "",
+        *,
+        producer: Optional[dict] = None,
+    ) -> int: ...
+    def get_id_by_key(self, key: str) -> Optional[int]: ...
+    def get_by_key(self, key: str) -> Row: ...
+    def delete_by_key(self, key: str) -> None: ...
+    def set_payload(
+        self,
+        id: int,
+        label: int = 0,
+        y: float = 0.0,
+        tag_bits: int = 0,
+        flags: int = 0,
+    ) -> None: ...
+    def set_payload_batch(
+        self,
+        ids: NDArray[np.uint64],
+        labels: NDArray[np.uint32],
+        ys: NDArray[np.float32],
+        tag_bits: NDArray[np.uint64],
+        flags: Optional[NDArray[np.uint8]] = None,
+    ) -> None: ...
+    def get_payload(self, id: int) -> Optional[dict]: ...
+    def search_payload(
+        self,
+        query: NDArray[np.float32],
+        top_k: int = 5,
+        *,
+        label: Optional[int] = None,
+        tag_bits_all: int = 0,
+        tag_bits_any: int = 0,
+        tag_bits_none: int = 0,
+        ef_search: Optional[int] = None,
+        producer: Optional[dict] = None,
+    ) -> List[SearchHit]: ...
     def get(self, id: int) -> Row: ...
     def set_ef_search(self, ef: int) -> None: ...
     def search(

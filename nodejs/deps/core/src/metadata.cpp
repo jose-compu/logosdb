@@ -69,6 +69,17 @@ bool MetadataStore::open(const std::string& path, std::string& err)
                 continue;
             }
 
+            if (ml.replace)
+            {
+                uint64_t id = ml.rep_id;
+                if (id < rows_.size() && !rows_[id].deleted)
+                {
+                    rows_[id].text = std::move(ml.text);
+                    rows_[id].timestamp = std::move(ml.timestamp);
+                }
+                continue;
+            }
+
             MetaRow r;
             r.text = std::move(ml.text);
             r.timestamp = std::move(ml.timestamp);
@@ -213,6 +224,49 @@ bool MetadataStore::mark_deleted(uint64_t id, std::string& err)
 
     rows_[id].deleted = true;
     ++num_deleted_;
+    return true;
+}
+
+bool MetadataStore::replace(uint64_t id, const char* text, const char* timestamp, std::string& err)
+{
+    if (fd_ < 0)
+    {
+        err = "meta not open";
+        return false;
+    }
+    if (id >= rows_.size())
+    {
+        err = "replace: id out of range";
+        return false;
+    }
+    if (rows_[id].deleted)
+    {
+        err = "replace: id already deleted";
+        return false;
+    }
+
+    json j;
+    j["op"] = "rep";
+    j["id"] = id;
+    j["text"] = text ? text : "";
+    j["ts"] = timestamp ? timestamp : "";
+    std::string line = j.dump() + "\n";
+
+#ifdef _WIN32
+    int written = _write(fd_, line.data(), (int)line.size());
+    if (written != (int)line.size())
+    {
+#else
+    ssize_t written = ::write(fd_, line.data(), line.size());
+    if (written != (ssize_t)line.size())
+    {
+#endif
+        err = std::string("write meta replace: ") + strerror(errno);
+        return false;
+    }
+
+    rows_[id].text = text ? text : "";
+    rows_[id].timestamp = timestamp ? timestamp : "";
     return true;
 }
 

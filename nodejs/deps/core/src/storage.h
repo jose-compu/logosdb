@@ -84,6 +84,9 @@ class VectorStorage
 
     uint64_t append(const float* vec, int dim, std::string& err);
 
+    /* Overwrite an existing row id in place without changing n_rows or file size. */
+    bool overwrite(uint64_t id, const float* vec, int dim, std::string& err);
+
     /* Append n vectors efficiently. Returns the starting id, or UINT64_MAX on error.
      * 'data' must contain n * dim floats. */
     uint64_t append_batch(const float* data, int n, int dim, std::string& err);

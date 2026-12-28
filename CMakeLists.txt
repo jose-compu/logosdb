@@ -23,6 +23,8 @@ add_library(logosdb
     src/metadata.cpp
     src/hnsw_index.cpp
     src/wal.cpp
+    src/key_store.cpp
+    src/payload_store.cpp
     src/platform.cpp
 )
 target_include_directories(logosdb PUBLIC

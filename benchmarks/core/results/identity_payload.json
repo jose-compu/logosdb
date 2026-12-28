@@ -1,0 +1,44 @@
+{
+  "replace_vs_update": {
+    "n_ops": 1000,
+    "dim": 128,
+    "replace": {
+      "wall_ms": 3800.02,
+      "ms_per_op": 3.8,
+      "rows_total": 1000,
+      "rows_live": 1000,
+      "tombstones": 0,
+      "index_capacity": 1000
+    },
+    "update": {
+      "wall_ms": 338.71,
+      "ms_per_op": 0.3387,
+      "rows_total": 2000,
+      "rows_live": 1000,
+      "tombstones": 1000,
+      "index_capacity": 2000
+    }
+  },
+  "payload_filter": {
+    "n_rows": 10000,
+    "dim": 128,
+    "ef_search": 128,
+    "n_queries": 100,
+    "top_k": 10,
+    "unfiltered": {
+      "median_ms": 0.239,
+      "p95_ms": 0.294,
+      "mean_ms": 0.246
+    },
+    "label_10pct": {
+      "median_ms": 0.183,
+      "p95_ms": 0.271,
+      "mean_ms": 0.189
+    },
+    "tag_bits_25pct": {
+      "median_ms": 0.096,
+      "p95_ms": 0.201,
+      "mean_ms": 0.107
+    }
+  }
+}

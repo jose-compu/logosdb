@@ -1,6 +1,8 @@
 #include "hnsw_index.h"
+#include "key_store.h"
 #include "line_parse.h"
 #include "metadata.h"
+#include "payload_store.h"
 #include "platform.h"
 #include "storage.h"
 #include "wal.h"
@@ -47,6 +49,8 @@ struct logosdb_t
     MetadataStore meta;
     HnswIndex index;
     WriteAheadLog wal;
+    KeyStore keys;
+    PayloadStore payloads;
     std::mutex mu;
     ProducerTag producer;
     int dim = 0;
@@ -739,9 +743,39 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
     }
 
     // Replay pending WAL entries to ensure consistency.
+    bool replayed_replace = false;
     int replayed = db->wal.replay_pending(
-        [&db](const WALEntry& entry, std::string& replay_err) -> bool
+        [&db, &replayed_replace](const WALEntry& entry, std::string& replay_err) -> bool
         {
+            if (entry.state == WALState::PENDING_REPLACE)
+            {
+                if (entry.expected_id >= db->vectors.n_rows())
+                {
+                    replay_err = "wal replay replace: id out of range (" +
+                                 std::to_string(entry.expected_id) + ")";
+                    return false;
+                }
+                if (db->meta.is_deleted(entry.expected_id))
+                {
+                    // Row was subsequently deleted; nothing to apply.
+                    return true;
+                }
+                if (!db->vectors.overwrite(
+                        entry.expected_id, entry.vector.data(), (int)entry.dim, replay_err))
+                    return false;
+                if (!db->meta.replace(
+                        entry.expected_id, entry.text.c_str(), entry.timestamp.c_str(), replay_err))
+                    return false;
+                if (db->index.has_label(entry.expected_id) &&
+                    !db->index.is_deleted(entry.expected_id))
+                {
+                    if (!db->index.replace(entry.expected_id, entry.vector.data(), replay_err))
+                        return false;
+                }
+                replayed_replace = true;
+                return true;
+            }
+
             // Validate: expected_id should match current row count
             if (entry.expected_id != db->vectors.n_rows())
             {
@@ -817,8 +851,30 @@ logosdb_t* logosdb_open(const char* path, const logosdb_options_t* opts, char** 
         }
     }
 
-    if (backfilled)
+    if (backfilled || replayed_replace)
         db->index.save(err);
+
+    const std::string keys_path = std::string(path) + "/keys.jsonl";
+    if (!db->keys.open(
+            keys_path,
+            [&db](uint64_t id) -> bool {
+                return id < db->vectors.n_rows() && !db->meta.is_deleted(id) &&
+                       !db->index.is_deleted(id);
+            },
+            err))
+    {
+        set_err(errptr, err);
+        destroy_db(db);
+        return nullptr;
+    }
+
+    const std::string payload_path = std::string(path) + "/payload.bin";
+    if (!db->payloads.open(payload_path, err))
+    {
+        set_err(errptr, err);
+        destroy_db(db);
+        return nullptr;
+    }
 
     db->distance = opts->distance;
     db->dtype = (int)db->vectors.dtype();
@@ -835,6 +891,9 @@ void logosdb_close(logosdb_t* db)
     db->index.save(err);
     db->vectors.sync(err);
     db->meta.sync(err);
+    db->keys.sync(err);
+    db->keys.close();
+    db->payloads.close();
     db->wal.close();
     platform::exclusive_file_lock_release(db->exclusive_lock);
     delete db;
@@ -867,6 +926,11 @@ int logosdb_sync(logosdb_t* db, char** errptr)
     if (!db->meta.sync(err))
     {
         set_err(errptr, "meta sync: " + err);
+        return -1;
+    }
+    if (!db->keys.sync(err))
+    {
+        set_err(errptr, "keys sync: " + err);
         return -1;
     }
     db->st_sync.fetch_add(1, std::memory_order_relaxed);
@@ -1163,6 +1227,11 @@ int logosdb_delete(logosdb_t* db, uint64_t id, char** errptr)
         db->st_delete_fail.fetch_add(1, std::memory_order_relaxed);
         return -1;
     }
+    if (db->keys.exists())
+    {
+        std::string key_err;
+        (void)db->keys.erase_id(id, key_err);
+    }
     db->st_delete_ok.fetch_add(1, std::memory_order_relaxed);
     return 0;
 }
@@ -1258,6 +1327,399 @@ uint64_t logosdb_update(logosdb_t* db,
     }
     db->st_update_ok.fetch_add(1, std::memory_order_relaxed);
     return vid;
+}
+
+static int replace_locked(logosdb_t* db,
+                          uint64_t id,
+                          const float* embedding,
+                          int dim,
+                          const char* text,
+                          const char* timestamp,
+                          std::string& err)
+{
+    if (id >= db->vectors.n_rows())
+    {
+        err = "replace: id out of range";
+        return -1;
+    }
+    if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+    {
+        err = "replace: id is deleted";
+        return -1;
+    }
+    if (text && text_exceeds_max_text(db->max_text, text, err))
+    {
+        return -1;
+    }
+
+    const MetaRow* existing = db->meta.row(id);
+    const std::string resolved_text = text ? std::string(text) : (existing ? existing->text : "");
+    const std::string resolved_ts =
+        timestamp ? std::string(timestamp) : (existing ? existing->timestamp : "");
+
+    int64_t wal_offset = db->wal.append_pending_replace(
+        embedding, dim, resolved_text.c_str(), resolved_ts.c_str(), id, err);
+    if (wal_offset < 0)
+        return -1;
+
+    if (!db->vectors.overwrite(id, embedding, dim, err))
+        return -1;
+
+    if (!db->meta.replace(id, resolved_text.c_str(), resolved_ts.c_str(), err))
+        return -1;
+
+    if (!db->index.replace(id, embedding, err))
+        return -1;
+
+    if (!db->wal.mark_committed(wal_offset, err))
+        return -1;
+
+    return 0;
+}
+
+int logosdb_replace(logosdb_t* db,
+                    uint64_t id,
+                    const float* embedding,
+                    int dim,
+                    const char* text,
+                    const char* timestamp,
+                    char** errptr)
+{
+    if (!db || !embedding)
+    {
+        set_err(errptr, "null db or embedding");
+        return -1;
+    }
+    if (dim != db->dim)
+    {
+        set_err(errptr, "dimension mismatch");
+        return -1;
+    }
+    for (int i = 0; i < dim; ++i)
+    {
+        if (!std::isfinite(embedding[i]))
+        {
+            set_err(errptr, "embedding contains non-finite values");
+            return -1;
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    std::string err;
+    if (replace_locked(db, id, embedding, dim, text, timestamp, err) != 0)
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+    return 0;
+}
+
+/* ── Experimental: external string keys (#143) ─────────────────────── */
+
+static bool validate_external_key(const char* key, std::string& err)
+{
+    if (!key || key[0] == '\0')
+    {
+        err = "key must be non-empty";
+        return false;
+    }
+    size_t len = std::strlen(key);
+    if (len > KEY_STORE_MAX_KEY_BYTES)
+    {
+        err = "key exceeds maximum length (1024 bytes)";
+        return false;
+    }
+    return true;
+}
+
+uint64_t logosdb_upsert_by_key(logosdb_t* db,
+                               const char* key,
+                               const float* embedding,
+                               int dim,
+                               const char* text,
+                               const char* timestamp,
+                               char** errptr)
+{
+    if (!db || !embedding)
+    {
+        set_err(errptr, "null db or embedding");
+        return UINT64_MAX;
+    }
+    std::string err;
+    if (!validate_external_key(key, err))
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+    if (dim != db->dim)
+    {
+        set_err(errptr, "dimension mismatch");
+        return UINT64_MAX;
+    }
+    for (int i = 0; i < dim; ++i)
+    {
+        if (!std::isfinite(embedding[i]))
+        {
+            set_err(errptr, "embedding contains non-finite values");
+            return UINT64_MAX;
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    if (text_exceeds_max_text(db->max_text, text, err))
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+
+    uint64_t existing_id = 0;
+    if (db->keys.find(key, existing_id) && existing_id < db->vectors.n_rows() &&
+        !db->meta.is_deleted(existing_id) && !db->index.is_deleted(existing_id))
+    {
+        const char* t = text ? text : "";
+        const char* ts = timestamp ? timestamp : "";
+        if (replace_locked(db, existing_id, embedding, dim, t, ts, err) != 0)
+        {
+            set_err(errptr, err);
+            return UINT64_MAX;
+        }
+        return existing_id;
+    }
+
+    if (!db->index.reserve(1, err))
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+
+    uint64_t expected_id = db->vectors.n_rows();
+    int64_t wal_offset = db->wal.append_pending(embedding, dim, text, timestamp, expected_id, err);
+    if (wal_offset < 0)
+    {
+        set_err(errptr, "wal: " + err);
+        return UINT64_MAX;
+    }
+
+    uint64_t vid = db->vectors.append(embedding, dim, err);
+    if (vid == UINT64_MAX)
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+
+    uint64_t mid = db->meta.append(text, timestamp, err);
+    if (mid == UINT64_MAX)
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+
+    if (!db->index.add(vid, embedding, err))
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+
+    if (!db->wal.mark_committed(wal_offset, err))
+    {
+        set_err(errptr, "wal commit: " + err);
+        return UINT64_MAX;
+    }
+
+    if (!db->keys.set(key, vid, err))
+    {
+        set_err(errptr, err);
+        return UINT64_MAX;
+    }
+
+    db->st_put_ok.fetch_add(1, std::memory_order_relaxed);
+    return vid;
+}
+
+int logosdb_get_id_by_key(logosdb_t* db, const char* key, uint64_t* out_id, char** errptr)
+{
+    if (!db || !out_id)
+    {
+        set_err(errptr, "null db or out_id");
+        return -1;
+    }
+    std::string err;
+    if (!validate_external_key(key, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    uint64_t id = 0;
+    if (!db->keys.find(key, id))
+        return 0;
+    if (id >= db->vectors.n_rows() || db->meta.is_deleted(id) || db->index.is_deleted(id))
+        return 0;
+    *out_id = id;
+    return 1;
+}
+
+logosdb_row_t* logosdb_get_by_key(logosdb_t* db, const char* key, char** errptr)
+{
+    uint64_t id = 0;
+    int found = logosdb_get_id_by_key(db, key, &id, errptr);
+    if (found < 0)
+        return nullptr;
+    if (found == 0)
+    {
+        set_err(errptr, "get_by_key: key not found");
+        return nullptr;
+    }
+    return logosdb_get(db, id, errptr);
+}
+
+int logosdb_delete_by_key(logosdb_t* db, const char* key, char** errptr)
+{
+    if (!db)
+    {
+        set_err(errptr, "null db");
+        return -1;
+    }
+    std::string err;
+    if (!validate_external_key(key, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    uint64_t id = 0;
+    if (!db->keys.find(key, id))
+    {
+        set_err(errptr, "delete_by_key: key not found");
+        return -1;
+    }
+    if (id >= db->vectors.n_rows() || db->meta.is_deleted(id))
+    {
+        (void)db->keys.erase_key(key, err);
+        set_err(errptr, "delete_by_key: key not found");
+        return -1;
+    }
+    if (!db->index.mark_deleted(id, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+    if (!db->meta.mark_deleted(id, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+    if (!db->keys.erase_key(key, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+    db->st_delete_ok.fetch_add(1, std::memory_order_relaxed);
+    return 0;
+}
+
+/* ── Experimental: optional payload.bin (#171) ─────────────────────── */
+
+int logosdb_set_payload(logosdb_t* db, uint64_t id, const logosdb_payload_t* payload, char** errptr)
+{
+    if (!db || !payload)
+    {
+        set_err(errptr, "null db or payload");
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(db->mu);
+    if (id >= db->vectors.n_rows())
+    {
+        set_err(errptr, "set_payload: id out of range");
+        return -1;
+    }
+    if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+    {
+        set_err(errptr, "set_payload: id is deleted");
+        return -1;
+    }
+    std::string err;
+    if (!db->payloads.set(id, *payload, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+    return 0;
+}
+
+int logosdb_set_payload_batch(
+    logosdb_t* db, const uint64_t* ids, const logosdb_payload_t* payloads, size_t n, char** errptr)
+{
+    if (!db)
+    {
+        set_err(errptr, "null db");
+        return -1;
+    }
+    if (n == 0)
+        return 0;
+    if (!ids || !payloads)
+    {
+        set_err(errptr, "null ids or payloads");
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(db->mu);
+    const uint64_t n_rows = db->vectors.n_rows();
+    for (size_t i = 0; i < n; ++i)
+    {
+        if (ids[i] >= n_rows)
+        {
+            set_err(errptr, "set_payload_batch: id out of range");
+            return -1;
+        }
+        if (db->meta.is_deleted(ids[i]) || db->index.is_deleted(ids[i]))
+        {
+            set_err(errptr, "set_payload_batch: id is deleted");
+            return -1;
+        }
+    }
+    std::string err;
+    if (!db->payloads.set_batch(ids, payloads, n, err))
+    {
+        set_err(errptr, err);
+        return -1;
+    }
+    return 0;
+}
+
+int logosdb_get_payload(logosdb_t* db, uint64_t id, logosdb_payload_t* out, char** errptr)
+{
+    if (!db || !out)
+    {
+        set_err(errptr, "null db or out");
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(db->mu);
+    if (id >= db->vectors.n_rows())
+    {
+        set_err(errptr, "get_payload: id out of range");
+        return -1;
+    }
+    if (db->meta.is_deleted(id) || db->index.is_deleted(id))
+    {
+        set_err(errptr, "get_payload: id is deleted");
+        return -1;
+    }
+    if (!db->payloads.exists())
+        return 0;
+    const logosdb_payload_t* p = db->payloads.get_ptr(id);
+    if (!p || !(p->flags & LOGOSDB_PAYLOAD_FLAG_PRESENT))
+        return 0;
+    *out = *p;
+    return 1;
+}
+
+void logosdb_payload_filter_init(logosdb_payload_filter_t* f)
+{
+    if (!f)
+        return;
+    std::memset(f, 0, sizeof(*f));
 }
 
 /* ── Get by id (#122) ──────────────────────────────────────────────── */
@@ -1927,6 +2389,130 @@ logosdb_search_result_t* logosdb_search_filtered(logosdb_t* db,
     }
 
     auto* r = new logosdb_search_result_t();
+    r->hits.reserve(raw.size());
+    for (auto& [label, score] : raw)
+    {
+        logosdb_search_result_t::Hit h;
+        h.id = label;
+        h.score = score;
+        auto* m = db->meta.row(label);
+        if (m)
+        {
+            h.text = m->text;
+            h.timestamp = m->timestamp;
+        }
+        r->hits.push_back(std::move(h));
+    }
+    db->st_search_ok.fetch_add(1, std::memory_order_relaxed);
+    return r;
+}
+
+struct PayloadPredCtx
+{
+    const PayloadStore* payloads;
+    const MetadataStore* meta;
+    const logosdb_payload_filter_t* filter;
+};
+
+static bool payload_pred(uint64_t label, void* ctx)
+{
+    const auto* c = static_cast<const PayloadPredCtx*>(ctx);
+    if (c->meta->is_deleted(label))
+        return false;
+    const logosdb_payload_t* p = c->payloads->get_ptr(label);
+    if (!p || !(p->flags & LOGOSDB_PAYLOAD_FLAG_PRESENT))
+        return false;
+    if (c->filter->has_label && p->label != c->filter->label)
+        return false;
+    if (c->filter->tag_bits_all &&
+        (p->tag_bits & c->filter->tag_bits_all) != c->filter->tag_bits_all)
+        return false;
+    if (c->filter->tag_bits_any && (p->tag_bits & c->filter->tag_bits_any) == 0)
+        return false;
+    if (c->filter->tag_bits_none && (p->tag_bits & c->filter->tag_bits_none) != 0)
+        return false;
+    return true;
+}
+
+logosdb_search_result_t* logosdb_search_payload(logosdb_t* db,
+                                                const float* query,
+                                                int dim,
+                                                int top_k,
+                                                const logosdb_payload_filter_t* f,
+                                                char** errptr)
+{
+    if (!db || !query)
+    {
+        set_err(errptr, "null db or query");
+        if (db)
+            db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (dim != db->dim)
+    {
+        set_err(errptr, "dimension mismatch in search");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (top_k <= 0 || top_k > LOGOSDB_FILTER_MAX_K)
+    {
+        set_err(errptr, "top_k out of range");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+    if (!filter_query_finite(query, dim))
+    {
+        set_err(errptr, "query contains non-finite values");
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+
+    const bool has_predicate = f && (f->has_label != 0 || f->tag_bits_all != 0 ||
+                                     f->tag_bits_any != 0 || f->tag_bits_none != 0);
+
+    int effective_ef = 0;
+    if (f && f->ef_search != 0)
+    {
+        if (f->ef_search < 1 || f->ef_search > LOGOSDB_EF_SEARCH_MAX)
+        {
+            set_err(errptr, "ef_search out of range");
+            db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+            return nullptr;
+        }
+        effective_ef = f->ef_search;
+    }
+
+    std::lock_guard<std::mutex> lock(db->mu);
+    ScopedQueryEf ef_guard(db, effective_ef);
+
+    auto* r = new logosdb_search_result_t();
+    if (has_predicate && !db->payloads.exists())
+    {
+        // Absent payload.bin means no rows match a payload predicate; never fail.
+        db->st_search_ok.fetch_add(1, std::memory_order_relaxed);
+        return r;
+    }
+
+    std::string err;
+    std::vector<std::pair<uint64_t, float>> raw;
+    if (has_predicate)
+    {
+        PayloadPredCtx ctx{&db->payloads, &db->meta, f};
+        raw = db->index.search(query, top_k, err, payload_pred, &ctx);
+    }
+    else
+    {
+        raw = db->index.search(query, top_k, err);
+    }
+
+    if (!err.empty())
+    {
+        delete r;
+        set_err(errptr, err);
+        db->st_search_fail.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+
     r->hits.reserve(raw.size());
     for (auto& [label, score] : raw)
     {
