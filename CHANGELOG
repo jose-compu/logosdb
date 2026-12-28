@@ -1,6 +1,18 @@
 logosdb change log
 ==================
 
+1.14.0  (2026-12-28) - core / PyPI / npm `logosdb`
+--------------------------------------------------
+
+  * **#170, #143, #171 - Core identity and payload.** Adds crash-safe in-place `logosdb_replace` (#170) without consuming extra `max_elements` slots, experimental external string keys via lazy `keys.jsonl` and `upsert_by_key` (#143), and experimental optional `payload.bin` with integer-only HNSW hot-path filtering (#171) across C/C++, Python, and Node.js. Existing databases without `keys.jsonl` or `payload.bin` open unchanged. On 10,000 x 128 (`ef_search=128`), `search_payload` achieves 0.183 ms median (label, 10% selectivity) and 0.096 ms median (tag_bits, 25% selectivity) vs 0.239 ms unfiltered.
+    C/C++, Python, and Node.js bindings updated. `logosdb-mcp-server` 1.4.14 depends on `logosdb` ^1.14.0. Codex plugin 0.3.7.
+  * Ships with `logosdb-mcp-server` **1.4.14** (depends on `logosdb` ^1.14.0).
+
+1.4.14  (2026-12-28) - `logosdb-mcp-server` only
+------------------------------------------------
+
+  * Depend on `logosdb` **^1.14.0** (npm publish workflow in `.github/workflows/publish.yml`).
+
 1.13.0  (2026-12-17) — core / PyPI / npm `logosdb`
 --------------------------------------------------
 
