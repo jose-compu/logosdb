@@ -1,6 +1,12 @@
 logosdb change log
 ==================
 
+1.1.0  (2026-12-28) - `n8n-nodes-logosdb` only
+---------------------------------------------
+
+  * **n8n-nodes-logosdb 1.1.0:** depends on `logosdb` **^1.14.0**. Adds replace,
+    experimental external key operations, and experimental payload operations and search filters.
+
 1.14.0  (2026-12-28) - core / PyPI / npm `logosdb`
 --------------------------------------------------
 

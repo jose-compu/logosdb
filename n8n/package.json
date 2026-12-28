@@ -1,7 +1,7 @@
 {
   "name": "n8n-nodes-logosdb",
-  "version": "1.0.3",
-  "description": "n8n node for LogosDB semantic vector database — insert, search, delete, info",
+  "version": "1.1.0",
+  "description": "n8n node for LogosDB semantic vector database: insert, update, search, delete, info",
   "keywords": [
     "n8n-community-node-package",
     "logosdb",
@@ -29,7 +29,8 @@
     "lint:fix": "eslint src/ --fix",
     "format": "prettier --write src/",
     "format:check": "prettier --check src/",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test test/*.test.js"
   },
   "n8n": {
     "n8nNodesApiVersion": 1,
@@ -41,17 +42,17 @@
     ]
   },
   "dependencies": {
-    "logosdb": "^1.2.0"
+    "logosdb": "^1.14.0"
   },
   "devDependencies": {
     "typescript": "^5.4.0",
     "@types/node": "^20.0.0",
     "n8n-workflow": "*",
-    "eslint": "^8.57.0",
-    "@typescript-eslint/eslint-plugin": "^7.0.0",
-    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^10.3.0",
+    "@typescript-eslint/eslint-plugin": "^8.59.1",
+    "@typescript-eslint/parser": "^8.59.1",
     "prettier": "^3.2.0",
-    "eslint-config-prettier": "^9.1.0"
+    "eslint-config-prettier": "^10.1.8"
   },
   "engines": {
     "node": ">=18.0.0"

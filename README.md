@@ -15,7 +15,7 @@ LogosDB is an embedded vector database for agent memory and RAG. The C++ core st
 | [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.14.0 | `pip install logosdb==1.14.0` |
 | [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.14.0 | `npm install logosdb@1.14.0` |
 | [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.14 | `npm install logosdb-mcp-server@1.4.14` |
-| [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.0.3 | `npm install n8n-nodes-logosdb@1.0.3` |
+| [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.1.0 | `npm install n8n-nodes-logosdb@1.1.0` |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
 

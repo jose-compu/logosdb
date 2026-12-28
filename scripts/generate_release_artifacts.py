@@ -42,7 +42,7 @@ def load_cfg(path: Path) -> dict:
     ):
         if key not in cfg:
             raise SystemExit(f"Missing required field: {key}")
-    cfg.setdefault("n8n_version", "1.0.3")
+    cfg.setdefault("n8n_version", "1.1.0")
     cfg.setdefault("release_kind", "Minor")
     cfg.setdefault("issue", None)
     cfg.setdefault("issue_title", cfg["title"])
