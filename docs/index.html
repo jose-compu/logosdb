@@ -33,7 +33,7 @@
       <div class="container hero-grid">
         <div>
           <p class="section-label">Semantic memory</p>
-          <p class="version-badge">1.13.0</p>
+          <p class="version-badge">1.14.0</p>
           <h1>
             <span class="word-cyan">Semantic.</span>
             <span class="word-blue">Fast.</span>
@@ -144,9 +144,9 @@
       <div class="container">
         <span class="section-label">Features</span>
         <!-- RELEASE_HEADLINE_START -->
-<h2>1.13.0 — Framework adapters: VectorClient and LangChain, LlamaIndex, LangChain.js</h2>
+<h2>1.14.0 - Core identity and payload: in-place replace, external keys, and payload.bin</h2>
         <p class="section-intro">
-          Python `VectorClient` (upsert, query, fetch, delete, stats) with namespace subdirectories and metadata tag suffixes on stored text. LangChain and LlamaIndex optional extras use caller ids so delete matches add. Node `logosdb/langchain` adds LangChain.js with optional `@langchain/core`. On-disk format unchanged; `producer.json` is written only when a new namespace opens with a model id. Adapter bench on N=10000 dim=384: VectorClient upsert 290 vec/s, query p50 5.25 ms / p95 5.39 ms (see PR for full table).
+          Adds crash-safe in-place <code>logosdb_replace</code> (#170), experimental external string keys via lazy <code>keys.jsonl</code> and <code>upsert_by_key</code> (#143), and experimental optional <code>payload.bin</code> with integer-only HNSW hot-path filtering (#171) across C/C++, Python, and Node.js. Existing databases open unchanged.
         </p>
 
         <table class="pkg-table" aria-label="Published package versions">
@@ -154,14 +154,14 @@
             <tr><th>Package</th><th>Version</th><th>Registry</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>logosdb</code></td><td><strong>1.13.0</strong></td><td>PyPI, npm</td></tr>
-            <tr><td><code>logosdb-mcp-server</code></td><td><strong>1.4.13</strong></td><td>npm (<code>^1.13.0</code>)</td></tr>
+            <tr><td><code>logosdb</code></td><td><strong>1.14.0</strong></td><td>PyPI, npm</td></tr>
+            <tr><td><code>logosdb-mcp-server</code></td><td><strong>1.4.14</strong></td><td>npm (<code>^1.14.0</code>)</td></tr>
             <tr><td><code>n8n-nodes-logosdb</code></td><td>1.0.3</td><td>npm (unchanged)</td></tr>
           </tbody>
         </table>
 
-        <a class="release-banner" href="https://github.com/jose-compu/logosdb/releases/tag/v1.13.0" target="_blank" rel="noopener">
-          <img src="https://github.com/jose-compu/logosdb/releases/download/v1.13.0/linkedin-v1.13.0.png" alt="LogosDB 1.13.0 release" width="1200" height="675" loading="lazy" />
+        <a class="release-banner" href="https://github.com/jose-compu/logosdb/releases/tag/v1.14.0" target="_blank" rel="noopener">
+          <img src="https://github.com/jose-compu/logosdb/releases/download/v1.14.0/linkedin-v1.14.0.png" alt="LogosDB 1.14.0 release" width="1200" height="675" loading="lazy" />
         </a>
         <!-- RELEASE_HEADLINE_END -->
 
@@ -209,7 +209,7 @@
           </article>
           <article class="feature-card purple">
             <h3>MCP &amp; n8n</h3>
-            <p><code>logosdb-mcp-server@1.4.13</code> depends on <code>logosdb@^1.10.0</code>. <code>n8n-nodes-logosdb@1.0.3</code> unchanged.</p>
+            <p><code>logosdb-mcp-server@1.4.14</code> depends on <code>logosdb@^1.14.0</code>. <code>n8n-nodes-logosdb@1.0.3</code> unchanged.</p>
           </article>
         </div>
       </div>
@@ -229,7 +229,7 @@
             <div class="badge-icon">🧩</div>
             <div>
               <h3>MCP server — Claude Code</h3>
-              <p><code>logosdb-mcp-server@1.4.13</code> indexes files, persists knowledge across sessions, and runs semantic search over stdio. Local Transformers.js embeddings by default. Launch with <code>npx -y logosdb-mcp-server --path ./.logosdb</code>.</p>
+              <p><code>logosdb-mcp-server@1.4.14</code> indexes files, persists knowledge across sessions, and runs semantic search over stdio. Local Transformers.js embeddings by default. Launch with <code>npx -y logosdb-mcp-server --path ./.logosdb</code>.</p>
             </div>
           </article>
           <article class="integration-card">
@@ -342,7 +342,7 @@ db.close();</code></pre>
         <a href="https://www.npmjs.com/package/logosdb-mcp-server">MCP server</a>
         <a href="https://github.com/jose-compu/logosdb/blob/main/LICENSE">MIT License</a>
       </div>
-      <p class="footer-copy">LogosDB 1.13.0 · MCP 1.4.13 · n8n 1.0.3 · Jose (<a href="https://github.com/jose-compu">@jose-compu</a>)</p>
+      <p class="footer-copy">LogosDB 1.14.0 · MCP 1.4.14 · n8n 1.0.3 · Jose (<a href="https://github.com/jose-compu">@jose-compu</a>)</p>
     </div>
   </footer>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
