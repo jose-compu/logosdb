@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Union, Any
 
 TAGS_PREFIX = "\n[tags:"
 TAGS_SUFFIX = "]"
@@ -14,7 +14,7 @@ MAX_TAG_VAL_LEN = 256
 
 _RESERVED_KEYS = frozenset({"_id", "_ref"})
 
-TagValue = str | int | float | bool | None
+TagValue = Union[str, int, float, bool, None]
 
 
 def strip_tags(text: str) -> str:
