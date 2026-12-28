@@ -111,3 +111,9 @@ As of **1.0.0**, the project commits to stable semver for the public C API and s
   * Tier-1 platforms for 1.x are **Linux and macOS**; Windows remains tracked in [#10](https://github.com/jose-compu/logosdb/issues/10).
   * Backup/restore and doctor tooling shipped in earlier 0.x releases; further hardening continues on the 1.x line.
   * Embedders: see the [threat model in SECURITY.md](../SECURITY.md#threat-model-for-embedders) for path confinement, multi-writer risk, search caps, and `max_capacity` persistence.
+
+### **SHIPPED** 1.14.0 (2026-12-28) - minor - core identity and payload
+
+  * [#170](https://github.com/jose-compu/logosdb/issues/170) - `logosdb_replace`: WAL-backed in-place overwrite keeping the same row id without consuming extra `max_elements` slots (C/C++, Python, Node.js).
+  * [#143](https://github.com/jose-compu/logosdb/issues/143) - Experimental external string keys (`keys.jsonl`, `upsert_by_key`, `get_by_key`, `delete_by_key`) with slot reuse via `replace` and ADR in `docs/adr-external-keys.md`.
+  * [#171](https://github.com/jose-compu/logosdb/issues/171) - Experimental optional `payload.bin` fixed records (`label`, `y`, `tag_bits`, `flags`) with durable temp+fsync+rename writes and integer-only HNSW hot-path filtering (`search_payload`).

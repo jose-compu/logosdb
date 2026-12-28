@@ -1,0 +1,18 @@
+version: "1.14.0"
+title: "Core identity and payload"
+date: "2026-12-28"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "In-place replace, external string keys, and integer payload filters."
+highlights:
+  - name: "In-place replace"
+    desc: "WAL-backed overwrite keeps the same row id and zero tombstones."
+  - name: "External keys (exp)"
+    desc: "upsert_by_key reuses row slots via lazy keys.jsonl sidecar."
+  - name: "payload.bin (exp)"
+    desc: "Fixed records with integer-only HNSW hot-path predicates."
+packages:
+  - { label: "PyPI logosdb", version: "1.14.0" }
+  - { label: "npm logosdb", version: "1.14.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.14" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"

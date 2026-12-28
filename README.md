@@ -1,6 +1,6 @@
 [![LogosDB MCP server](https://mcprush.com/badge/logosdb-mcp/card.svg)](https://mcprush.com/to/logosdb-mcp?ref=badge)
 
-[![LogosDB v1.13.0 release banner](assets/banners/linkedin-v1.13.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.13.0)
+[![LogosDB v1.14.0 release banner](assets/banners/linkedin-v1.14.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.14.0)
 
 [![CI](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/logosdb.svg)](https://pypi.org/project/logosdb/)
@@ -12,9 +12,9 @@ LogosDB is an embedded vector database for agent memory and RAG. The C++ core st
 
 | Package | Version | Install |
 |---------|---------|---------|
-| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.13.0 | `pip install logosdb==1.13.0` |
-| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.13.0 | `npm install logosdb@1.13.0` |
-| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.13 | `npm install logosdb-mcp-server@1.4.13` |
+| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.14.0 | `pip install logosdb==1.14.0` |
+| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.14.0 | `npm install logosdb@1.14.0` |
+| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.14 | `npm install logosdb-mcp-server@1.4.14` |
 | [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.0.3 | `npm install n8n-nodes-logosdb@1.0.3` |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
@@ -156,7 +156,7 @@ Setup, tools, chunking, and embedding providers are documented in [mcp/README.md
 
 ## Roadmap
 
-### **SHIPPED** [1.13.0](https://github.com/jose-compu/logosdb/releases/tag/v1.13.0) — minor — Framework adapters
+### **SHIPPED** [1.13.0](https://github.com/jose-compu/logosdb/releases/tag/v1.14.0) — minor — Framework adapters
 
   * [#123](https://github.com/jose-compu/logosdb/issues/123) VectorClient; [#125](https://github.com/jose-compu/logosdb/issues/125) LangChain; [#126](https://github.com/jose-compu/logosdb/issues/126) LlamaIndex; [#127](https://github.com/jose-compu/logosdb/issues/127) LangChain.js. `logosdb-mcp-server` **1.4.13**, Codex plugin **0.3.6**.
 
