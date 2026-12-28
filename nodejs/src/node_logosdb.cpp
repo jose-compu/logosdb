@@ -541,6 +541,14 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
                             InstanceMethod("searchBatchAsync", &DBWrapper::SearchBatchAsync),
                             InstanceMethod("indexCapacity", &DBWrapper::IndexCapacity),
                             InstanceMethod("update", &DBWrapper::Update),
+                            InstanceMethod("replace", &DBWrapper::Replace),
+                            InstanceMethod("upsertByKey", &DBWrapper::UpsertByKey),
+                            InstanceMethod("getIdByKey", &DBWrapper::GetIdByKey),
+                            InstanceMethod("getByKey", &DBWrapper::GetByKey),
+                            InstanceMethod("deleteByKey", &DBWrapper::DeleteByKey),
+                            InstanceMethod("setPayload", &DBWrapper::SetPayload),
+                            InstanceMethod("getPayload", &DBWrapper::GetPayload),
+                            InstanceMethod("searchPayload", &DBWrapper::SearchPayload),
                             InstanceMethod("delete", &DBWrapper::Delete),
                             InstanceMethod("count", &DBWrapper::Count),
                             InstanceMethod("countLive", &DBWrapper::CountLive),
@@ -1220,6 +1228,317 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
             free(err);
 
         return Napi::Number::New(env, static_cast<double>(new_id));
+    }
+
+    static uint64_t ParseUint64(Napi::Env env, const Napi::Value& v, const char* name)
+    {
+        if (v.IsBigInt())
+        {
+            bool lossless = false;
+            uint64_t val = v.As<Napi::BigInt>().Uint64Value(&lossless);
+            if (!lossless)
+                throw Napi::RangeError::New(env, std::string(name) + " must fit in uint64");
+            return val;
+        }
+        if (v.IsNumber())
+        {
+            double d = v.As<Napi::Number>().DoubleValue();
+            if (!std::isfinite(d) || d < 0)
+                throw Napi::RangeError::New(env, std::string(name) + " must be non-negative");
+            return static_cast<uint64_t>(d);
+        }
+        throw Napi::TypeError::New(env, std::string(name) + " must be a number or BigInt");
+    }
+
+    static Napi::Object RowToJs(Napi::Env env, logosdb_row_t* row)
+    {
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("id", Napi::Number::New(env, static_cast<double>(logosdb_row_id(row))));
+        int d = logosdb_row_dim(row);
+        const float* emb = logosdb_row_embedding(row);
+        Napi::Float32Array embArr = Napi::Float32Array::New(env, static_cast<size_t>(d));
+        if (emb && d > 0)
+            std::memcpy(embArr.Data(), emb, static_cast<size_t>(d) * sizeof(float));
+        obj.Set("embedding", embArr);
+        const char* text = logosdb_row_text(row);
+        obj.Set("text", text ? Napi::Value(Napi::String::New(env, text)) : env.Null());
+        const char* ts = logosdb_row_timestamp(row);
+        obj.Set("timestamp", ts ? Napi::Value(Napi::String::New(env, ts)) : env.Null());
+        return obj;
+    }
+
+    Napi::Value Replace(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 2 || !info[0].IsNumber() || !EmbeddingValueIsValid(info[1]))
+            throw Napi::TypeError::New(env, "Expected (id, embedding, [text], [timestamp])");
+
+        uint64_t id = static_cast<uint64_t>(info[0].As<Napi::Number>().Int64Value());
+        std::vector<float> embedding = JsValueToFloatVector(env, info[1]);
+        if ((int)embedding.size() != dim_)
+            throw Napi::Error::New(env, "Embedding dimension mismatch");
+
+        const char* text = nullptr;
+        const char* timestamp = nullptr;
+        if (info.Length() > 2 && info[2].IsString())
+        {
+            text_str_ = info[2].As<Napi::String>().Utf8Value();
+            text = text_str_.c_str();
+        }
+        if (info.Length() > 3 && info[3].IsString())
+        {
+            ts_str_ = info[3].As<Napi::String>().Utf8Value();
+            timestamp = ts_str_.c_str();
+        }
+
+        char* err = nullptr;
+        int rc = logosdb_replace(db_, id, embedding.data(), dim_, text, timestamp, &err);
+        if (rc != 0)
+        {
+            std::string error_msg = err ? err : "Replace failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        return env.Undefined();
+    }
+
+    Napi::Value UpsertByKey(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 2 || !info[0].IsString() || !EmbeddingValueIsValid(info[1]))
+            throw Napi::TypeError::New(env, "Expected (key, embedding, [text], [timestamp])");
+
+        std::string key = info[0].As<Napi::String>().Utf8Value();
+        std::vector<float> embedding = JsValueToFloatVector(env, info[1]);
+        if ((int)embedding.size() != dim_)
+            throw Napi::Error::New(env, "Embedding dimension mismatch");
+
+        const char* text = nullptr;
+        const char* timestamp = nullptr;
+        if (info.Length() > 2 && info[2].IsString())
+        {
+            text_str_ = info[2].As<Napi::String>().Utf8Value();
+            text = text_str_.c_str();
+        }
+        if (info.Length() > 3 && info[3].IsString())
+        {
+            ts_str_ = info[3].As<Napi::String>().Utf8Value();
+            timestamp = ts_str_.c_str();
+        }
+
+        char* err = nullptr;
+        uint64_t id =
+            logosdb_upsert_by_key(db_, key.c_str(), embedding.data(), dim_, text, timestamp, &err);
+        if (id == UINT64_MAX)
+        {
+            std::string error_msg = err ? err : "UpsertByKey failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        return Napi::Number::New(env, static_cast<double>(id));
+    }
+
+    Napi::Value GetIdByKey(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 1 || !info[0].IsString())
+            throw Napi::TypeError::New(env, "Key (string) expected");
+
+        std::string key = info[0].As<Napi::String>().Utf8Value();
+        uint64_t id = 0;
+        char* err = nullptr;
+        int rc = logosdb_get_id_by_key(db_, key.c_str(), &id, &err);
+        if (rc < 0)
+        {
+            std::string error_msg = err ? err : "GetIdByKey failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        if (rc == 0)
+            return env.Null();
+        return Napi::Number::New(env, static_cast<double>(id));
+    }
+
+    Napi::Value GetByKey(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 1 || !info[0].IsString())
+            throw Napi::TypeError::New(env, "Key (string) expected");
+
+        std::string key = info[0].As<Napi::String>().Utf8Value();
+        char* err = nullptr;
+        logosdb_row_t* row = logosdb_get_by_key(db_, key.c_str(), &err);
+        if (!row)
+        {
+            std::string error_msg = err ? err : "GetByKey failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        Napi::Object obj = RowToJs(env, row);
+        logosdb_row_free(row);
+        return obj;
+    }
+
+    Napi::Value DeleteByKey(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 1 || !info[0].IsString())
+            throw Napi::TypeError::New(env, "Key (string) expected");
+
+        std::string key = info[0].As<Napi::String>().Utf8Value();
+        char* err = nullptr;
+        int rc = logosdb_delete_by_key(db_, key.c_str(), &err);
+        if (rc != 0)
+        {
+            std::string error_msg = err ? err : "DeleteByKey failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        return env.Undefined();
+    }
+
+    Napi::Value SetPayload(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 2 || !info[0].IsNumber() || !info[1].IsObject())
+            throw Napi::TypeError::New(env, "Expected (id, { label?, y?, tagBits?, flags? })");
+
+        uint64_t id = static_cast<uint64_t>(info[0].As<Napi::Number>().Int64Value());
+        Napi::Object po = info[1].As<Napi::Object>();
+        logosdb_payload_t p{};
+        if (po.Has("label") && !po.Get("label").IsUndefined() && !po.Get("label").IsNull())
+            p.label = po.Get("label").As<Napi::Number>().Uint32Value();
+        if (po.Has("y") && !po.Get("y").IsUndefined() && !po.Get("y").IsNull())
+            p.y = po.Get("y").As<Napi::Number>().FloatValue();
+        if (po.Has("tagBits") && !po.Get("tagBits").IsUndefined() && !po.Get("tagBits").IsNull())
+            p.tag_bits = ParseUint64(env, po.Get("tagBits"), "tagBits");
+        if (po.Has("flags") && !po.Get("flags").IsUndefined() && !po.Get("flags").IsNull())
+            p.flags = static_cast<uint8_t>(po.Get("flags").As<Napi::Number>().Uint32Value());
+
+        char* err = nullptr;
+        int rc = logosdb_set_payload(db_, id, &p, &err);
+        if (rc != 0)
+        {
+            std::string error_msg = err ? err : "SetPayload failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        return env.Undefined();
+    }
+
+    Napi::Value GetPayload(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 1 || !info[0].IsNumber())
+            throw Napi::TypeError::New(env, "ID (number) expected");
+
+        uint64_t id = static_cast<uint64_t>(info[0].As<Napi::Number>().Int64Value());
+        logosdb_payload_t p{};
+        char* err = nullptr;
+        int rc = logosdb_get_payload(db_, id, &p, &err);
+        if (rc < 0)
+        {
+            std::string error_msg = err ? err : "GetPayload failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+        if (rc == 0)
+            return env.Null();
+
+        Napi::Object obj = Napi::Object::New(env);
+        obj.Set("label", Napi::Number::New(env, p.label));
+        obj.Set("y", Napi::Number::New(env, p.y));
+        obj.Set("tagBits", Napi::BigInt::New(env, p.tag_bits));
+        obj.Set("flags", Napi::Number::New(env, p.flags));
+        return obj;
+    }
+
+    Napi::Value SearchPayload(const Napi::CallbackInfo& info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 1 || !EmbeddingValueIsValid(info[0]))
+            throw Napi::TypeError::New(env, "Query embedding expected");
+
+        std::vector<float> query = JsValueToFloatVector(env, info[0]);
+        if ((int)query.size() != dim_)
+            throw Napi::Error::New(env, "Query dimension mismatch");
+
+        int top_k = 10;
+        logosdb_payload_filter_t f;
+        logosdb_payload_filter_init(&f);
+        if (info.Length() > 1 && info[1].IsObject())
+        {
+            Napi::Object opts = info[1].As<Napi::Object>();
+            if (opts.Has("topK") && opts.Get("topK").IsNumber())
+                top_k = opts.Get("topK").As<Napi::Number>().Int32Value();
+            if (opts.Has("label") && !opts.Get("label").IsUndefined() &&
+                !opts.Get("label").IsNull())
+            {
+                f.has_label = 1;
+                f.label = opts.Get("label").As<Napi::Number>().Uint32Value();
+            }
+            if (opts.Has("tagBitsAll") && !opts.Get("tagBitsAll").IsUndefined() &&
+                !opts.Get("tagBitsAll").IsNull())
+                f.tag_bits_all = ParseUint64(env, opts.Get("tagBitsAll"), "tagBitsAll");
+            if (opts.Has("tagBitsAny") && !opts.Get("tagBitsAny").IsUndefined() &&
+                !opts.Get("tagBitsAny").IsNull())
+                f.tag_bits_any = ParseUint64(env, opts.Get("tagBitsAny"), "tagBitsAny");
+            if (opts.Has("tagBitsNone") && !opts.Get("tagBitsNone").IsUndefined() &&
+                !opts.Get("tagBitsNone").IsNull())
+                f.tag_bits_none = ParseUint64(env, opts.Get("tagBitsNone"), "tagBitsNone");
+            if (opts.Has("efSearch") && opts.Get("efSearch").IsNumber())
+                f.ef_search = opts.Get("efSearch").As<Napi::Number>().Int32Value();
+        }
+
+        char* err = nullptr;
+        logosdb_search_result_t* res =
+            logosdb_search_payload(db_, query.data(), dim_, top_k, &f, &err);
+        if (!res)
+        {
+            std::string error_msg = err ? err : "SearchPayload failed";
+            if (err)
+                free(err);
+            throw Napi::Error::New(env, error_msg);
+        }
+        if (err)
+            free(err);
+
+        int count = logosdb_result_count(res);
+        Napi::Array arr = Napi::Array::New(env, static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i)
+        {
+            Napi::Object hit = Napi::Object::New(env);
+            hit.Set("id", Napi::Number::New(env, static_cast<double>(logosdb_result_id(res, i))));
+            hit.Set("score", Napi::Number::New(env, logosdb_result_score(res, i)));
+            const char* text = logosdb_result_text(res, i);
+            hit.Set("text", text ? Napi::Value(Napi::String::New(env, text)) : env.Null());
+            const char* ts = logosdb_result_timestamp(res, i);
+            hit.Set("timestamp", ts ? Napi::Value(Napi::String::New(env, ts)) : env.Null());
+            arr.Set(static_cast<uint32_t>(i), hit);
+        }
+        logosdb_result_free(res);
+        return arr;
     }
 
     Napi::Value Delete(const Napi::CallbackInfo& info)

@@ -52,6 +52,9 @@ class HnswIndex
     // Add a vector with the given internal label (row index).
     bool add(uint64_t label, const float* vec, std::string& err);
 
+    // Replace an existing live label in place without consuming max_elements.
+    bool replace(uint64_t label, const float* vec, std::string& err);
+
     // Mark `label` as deleted. Excluded from subsequent search results.
     // Returns false if the label is not in the index.
     bool mark_deleted(uint64_t label, std::string& err);

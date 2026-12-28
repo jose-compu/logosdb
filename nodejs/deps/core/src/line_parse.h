@@ -12,6 +12,8 @@ struct MetaLine
 {
     bool tombstone = false;
     uint64_t del_id = 0;
+    bool replace = false;
+    uint64_t rep_id = 0;
     std::string text;
     std::string timestamp;
     bool ignored = false; /* malformed: caller skips */

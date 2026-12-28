@@ -337,6 +337,232 @@ written to the vector/metadata stores; the WAL is fsynced once per chunk
             py::arg("producer") = py::none(),
             "Replace the row with the given id. Returns the NEW id (delete + put).")
 
+        .def(
+            "replace",
+            [](logosdb::DB& self,
+               uint64_t id,
+               FloatArray embedding,
+               py::object text,
+               py::object timestamp,
+               py::object producer)
+            {
+                maybe_check_producer(self, producer);
+                auto vec = to_vector(embedding, "embedding");
+                std::string t_str, ts_str;
+                const std::string* t_ptr = nullptr;
+                const std::string* ts_ptr = nullptr;
+                if (!text.is_none())
+                {
+                    t_str = text.cast<std::string>();
+                    t_ptr = &t_str;
+                }
+                if (!timestamp.is_none())
+                {
+                    ts_str = timestamp.cast<std::string>();
+                    ts_ptr = &ts_str;
+                }
+                py::gil_scoped_release release;
+                self.replace(id, vec, t_ptr, ts_ptr);
+            },
+            py::arg("id"),
+            py::arg("embedding"),
+            py::arg("text") = py::none(),
+            py::arg("timestamp") = py::none(),
+            py::kw_only(),
+            py::arg("producer") = py::none(),
+            "Overwrite an existing live row id in place without consuming a new max_elements slot.")
+
+        .def(
+            "upsert_by_key",
+            [](logosdb::DB& self,
+               const std::string& key,
+               FloatArray embedding,
+               const std::string& text,
+               const std::string& timestamp,
+               py::object producer)
+            {
+                maybe_check_producer(self, producer);
+                auto vec = to_vector(embedding, "embedding");
+                py::gil_scoped_release release;
+                return self.upsert_by_key(key, vec, text, timestamp);
+            },
+            py::arg("key"),
+            py::arg("embedding"),
+            py::arg("text") = "",
+            py::arg("timestamp") = "",
+            py::kw_only(),
+            py::arg("producer") = py::none(),
+            "Experimental: insert or update a row by external string key, reusing the row slot on "
+            "update.")
+
+        .def(
+            "get_id_by_key",
+            [](const logosdb::DB& self, const std::string& key) -> py::object
+            {
+                uint64_t id = 0;
+                bool found = false;
+                {
+                    py::gil_scoped_release release;
+                    found = self.get_id_by_key(key, id);
+                }
+                if (!found)
+                    return py::none();
+                return py::int_(id);
+            },
+            py::arg("key"),
+            "Experimental: resolve an external string key to its live row id, or None if not "
+            "found.")
+
+        .def("get_by_key",
+             &logosdb::DB::get_by_key,
+             py::arg("key"),
+             "Experimental: fetch a live row by external string key.")
+
+        .def("delete_by_key",
+             &logosdb::DB::delete_by_key,
+             py::arg("key"),
+             "Experimental: delete a live row by external string key.")
+
+        .def(
+            "set_payload",
+            [](logosdb::DB& self,
+               uint64_t id,
+               uint32_t label,
+               float y,
+               uint64_t tag_bits,
+               uint8_t flags)
+            {
+                logosdb_payload_t p{};
+                p.label = label;
+                p.y = y;
+                p.tag_bits = tag_bits;
+                p.flags = flags;
+                py::gil_scoped_release release;
+                self.set_payload(id, p);
+            },
+            py::arg("id"),
+            py::arg("label") = 0,
+            py::arg("y") = 0.0f,
+            py::arg("tag_bits") = 0,
+            py::arg("flags") = 0,
+            "Experimental: set fixed payload record (label, y, tag_bits, flags) for a live row id.")
+
+        .def(
+            "set_payload_batch",
+            [](logosdb::DB& self,
+               py::array_t<uint64_t, py::array::c_style | py::array::forcecast> ids,
+               py::array_t<uint32_t, py::array::c_style | py::array::forcecast> labels,
+               py::array_t<float, py::array::c_style | py::array::forcecast> ys,
+               py::array_t<uint64_t, py::array::c_style | py::array::forcecast> tag_bits,
+               py::object flags_obj)
+            {
+                auto r_ids = ids.request();
+                auto r_lbl = labels.request();
+                auto r_ys = ys.request();
+                auto r_tb = tag_bits.request();
+                const size_t n = static_cast<size_t>(r_ids.size);
+                if (static_cast<size_t>(r_lbl.size) != n || static_cast<size_t>(r_ys.size) != n ||
+                    static_cast<size_t>(r_tb.size) != n)
+                {
+                    throw std::invalid_argument("set_payload_batch: array lengths must match");
+                }
+                std::vector<uint64_t> id_vec(static_cast<const uint64_t*>(r_ids.ptr),
+                                             static_cast<const uint64_t*>(r_ids.ptr) + n);
+                std::vector<logosdb_payload_t> p_vec(n);
+                const auto* lp = static_cast<const uint32_t*>(r_lbl.ptr);
+                const auto* yp = static_cast<const float*>(r_ys.ptr);
+                const auto* tp = static_cast<const uint64_t*>(r_tb.ptr);
+                std::vector<uint8_t> fl_vec;
+                if (!flags_obj.is_none())
+                {
+                    auto fl = flags_obj.cast<
+                        py::array_t<uint8_t, py::array::c_style | py::array::forcecast>>();
+                    auto r_fl = fl.request();
+                    if (static_cast<size_t>(r_fl.size) != n)
+                        throw std::invalid_argument("set_payload_batch: flags length mismatch");
+                    fl_vec.assign(static_cast<const uint8_t*>(r_fl.ptr),
+                                  static_cast<const uint8_t*>(r_fl.ptr) + n);
+                }
+                for (size_t i = 0; i < n; ++i)
+                {
+                    p_vec[i] = logosdb_payload_t{};
+                    p_vec[i].label = lp[i];
+                    p_vec[i].y = yp[i];
+                    p_vec[i].tag_bits = tp[i];
+                    p_vec[i].flags = fl_vec.empty() ? 0 : fl_vec[i];
+                }
+                py::gil_scoped_release release;
+                self.set_payload_batch(id_vec, p_vec);
+            },
+            py::arg("ids"),
+            py::arg("labels"),
+            py::arg("ys"),
+            py::arg("tag_bits"),
+            py::arg("flags") = py::none(),
+            "Experimental: set fixed payload records for multiple live rows in one durable write.")
+
+        .def(
+            "get_payload",
+            [](const logosdb::DB& self, uint64_t id) -> py::object
+            {
+                logosdb_payload_t p{};
+                bool found = false;
+                {
+                    py::gil_scoped_release release;
+                    found = self.get_payload(id, p);
+                }
+                if (!found)
+                    return py::none();
+                py::dict d;
+                d["label"] = p.label;
+                d["y"] = p.y;
+                d["tag_bits"] = p.tag_bits;
+                d["flags"] = p.flags;
+                return d;
+            },
+            py::arg("id"),
+            "Experimental: get payload record dict for a live row id, or None if not set.")
+
+        .def(
+            "search_payload",
+            [](logosdb::DB& self,
+               FloatArray query,
+               int top_k,
+               py::object label,
+               uint64_t tag_bits_all,
+               uint64_t tag_bits_any,
+               uint64_t tag_bits_none,
+               py::object ef_search,
+               py::object producer)
+            {
+                maybe_check_producer(self, producer);
+                auto qv = to_vector(query, "query");
+                logosdb_payload_filter_t f;
+                logosdb_payload_filter_init(&f);
+                if (!label.is_none())
+                {
+                    f.has_label = 1;
+                    f.label = label.cast<uint32_t>();
+                }
+                f.tag_bits_all = tag_bits_all;
+                f.tag_bits_any = tag_bits_any;
+                f.tag_bits_none = tag_bits_none;
+                if (!ef_search.is_none())
+                    f.ef_search = ef_search.cast<int>();
+                py::gil_scoped_release release;
+                return self.search_payload(qv, top_k, f);
+            },
+            py::arg("query"),
+            py::arg("top_k") = 5,
+            py::kw_only(),
+            py::arg("label") = py::none(),
+            py::arg("tag_bits_all") = 0,
+            py::arg("tag_bits_any") = 0,
+            py::arg("tag_bits_none") = 0,
+            py::arg("ef_search") = py::none(),
+            py::arg("producer") = py::none(),
+            "Experimental: HNSW search filtered by integer payload predicates (label, tag_bits).")
+
         .def("get",
              &logosdb::DB::get,
              py::arg("id"),

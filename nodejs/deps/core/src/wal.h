@@ -36,7 +36,8 @@ enum class WALState : uint8_t
 {
     PENDING = 0,
     COMMITTED = 1,
-    ABORTED = 2
+    ABORTED = 2,
+    PENDING_REPLACE = 3
 };
 
 struct WALEntry
@@ -70,6 +71,14 @@ class WriteAheadLog
                            const char* timestamp,
                            uint64_t expected_id,
                            std::string& err);
+
+    // Append a new pending in-place replace entry (fsynced before returning).
+    int64_t append_pending_replace(const float* vec,
+                                   int dim,
+                                   const char* text,
+                                   const char* timestamp,
+                                   uint64_t target_id,
+                                   std::string& err);
 
     // Append `n` pending entries with a SINGLE fsync at the end (chunked WAL write).
     // Returns 0 on success and fills `out_offsets` with one entry offset per row

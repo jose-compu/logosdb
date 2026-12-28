@@ -104,7 +104,10 @@ fi
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 if [[ -x "$REPO_ROOT/scripts/ci_select.sh" ]]; then
-    mapfile -t _STAGED < <(git diff --cached --name-only)
+    _STAGED=()
+    while IFS= read -r _f; do
+        [[ -n "$_f" ]] && _STAGED+=("$_f")
+    done < <(git diff --cached --name-only)
     if [[ ${#_STAGED[@]} -gt 0 ]]; then
         _version=0 _plugin=0
         while IFS= read -r _line; do

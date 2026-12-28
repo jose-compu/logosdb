@@ -86,6 +86,16 @@ MetaLine parse_meta_jsonl_line(std::string_view line)
             out.del_id = j["id"].get<uint64_t>();
             return out;
         }
+        if (j.contains("op") && j["op"] == "rep" && j.contains("id"))
+        {
+            out.replace = true;
+            out.rep_id = j["id"].get<uint64_t>();
+            if (j.contains("text"))
+                out.text = j["text"].get<std::string>();
+            if (j.contains("ts"))
+                out.timestamp = j["ts"].get<std::string>();
+            return out;
+        }
         if (j.contains("text"))
             out.text = j["text"].get<std::string>();
         if (j.contains("ts"))

@@ -1,3 +1,4 @@
+#include "wal.h"
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include "line_parse.h"
@@ -3346,4 +3347,287 @@ TEST_SUITE("capacity")
         CHECK(db.count() == 48);
         std::filesystem::remove_all(path);
     }
+}
+
+static std::string make_temp_dir(const char* tag)
+{
+    std::string dir = std::string("/tmp/logosdb_test_") + tag + "_" + std::to_string(::getpid());
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+TEST_CASE("logosdb_replace overwrites in place without consuming max_elements (#170)")
+{
+    std::string dir = make_temp_dir("replace_170");
+    logosdb_options_t* opts = logosdb_options_create();
+    logosdb_options_set_dim(opts, 4);
+    logosdb_options_set_max_elements(opts, 4);
+    logosdb_options_set_max_capacity(opts, 4);
+    logosdb_options_set_distance(opts, LOGOSDB_DIST_COSINE);
+
+    char* err = nullptr;
+    logosdb_t* db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+    REQUIRE(err == nullptr);
+
+    float v0[4] = {1.f, 0.f, 0.f, 0.f};
+    float v1[4] = {0.f, 1.f, 0.f, 0.f};
+    float v2[4] = {0.f, 0.f, 1.f, 0.f};
+    float v3[4] = {0.f, 0.f, 0.f, 1.f};
+    CHECK(logosdb_put(db, v0, 4, "r0", "2026-01-01T00:00:00Z", &err) == 0);
+    CHECK(logosdb_put(db, v1, 4, "r1", "2026-01-01T00:00:01Z", &err) == 1);
+    CHECK(logosdb_put(db, v2, 4, "r2", "2026-01-01T00:00:02Z", &err) == 2);
+    CHECK(logosdb_put(db, v3, 4, "r3", "2026-01-01T00:00:03Z", &err) == 3);
+    CHECK(logosdb_count(db) == 4);
+    CHECK(logosdb_index_capacity(db) == 4);
+
+    // Replace id 1 in place even though capacity is completely full (4/4).
+    float v1_new[4] = {0.70710678f, 0.70710678f, 0.f, 0.f};
+    CHECK(logosdb_replace(db, 1, v1_new, 4, "r1-updated", "2026-01-02T00:00:00Z", &err) == 0);
+    CHECK(err == nullptr);
+    CHECK(logosdb_count(db) == 4);
+    CHECK(logosdb_count_live(db) == 4);
+    CHECK(logosdb_index_capacity(db) == 4);
+
+    logosdb_row_t* row = logosdb_get(db, 1, &err);
+    REQUIRE(row != nullptr);
+    CHECK(std::string(logosdb_row_text(row)) == "r1-updated");
+    CHECK(std::string(logosdb_row_timestamp(row)) == "2026-01-02T00:00:00Z");
+    CHECK(logosdb_row_embedding(row)[0] == doctest::Approx(v1_new[0]));
+    logosdb_row_free(row);
+
+    // Replace with NULL text/ts preserves existing text/ts.
+    float v1_new2[4] = {0.f, 0.70710678f, 0.70710678f, 0.f};
+    CHECK(logosdb_replace(db, 1, v1_new2, 4, nullptr, nullptr, &err) == 0);
+    row = logosdb_get(db, 1, &err);
+    REQUIRE(row != nullptr);
+    CHECK(std::string(logosdb_row_text(row)) == "r1-updated");
+    CHECK(std::string(logosdb_row_timestamp(row)) == "2026-01-02T00:00:00Z");
+    CHECK(logosdb_row_embedding(row)[2] == doctest::Approx(v1_new2[2]));
+    logosdb_row_free(row);
+
+    // Reject out-of-range and tombstoned ids.
+    CHECK(logosdb_replace(db, 99, v0, 4, "bad", nullptr, &err) == -1);
+    REQUIRE(err != nullptr);
+    free(err);
+    err = nullptr;
+
+    CHECK(logosdb_delete(db, 2, &err) == 0);
+    CHECK(logosdb_replace(db, 2, v0, 4, "bad", nullptr, &err) == -1);
+    REQUIRE(err != nullptr);
+    free(err);
+    err = nullptr;
+
+    logosdb_close(db);
+
+    // Reopen durability check.
+    db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+    CHECK(logosdb_count(db) == 4);
+    CHECK(logosdb_count_live(db) == 3);
+    row = logosdb_get(db, 1, &err);
+    REQUIRE(row != nullptr);
+    CHECK(std::string(logosdb_row_text(row)) == "r1-updated");
+    CHECK(logosdb_row_embedding(row)[2] == doctest::Approx(v1_new2[2]));
+    logosdb_row_free(row);
+
+    logosdb_search_result_t* sr = logosdb_search(db, v1_new2, 4, 1, &err);
+    REQUIRE(sr != nullptr);
+    REQUIRE(logosdb_result_count(sr) == 1);
+    CHECK(logosdb_result_id(sr, 0) == 1);
+    logosdb_result_free(sr);
+    logosdb_close(db);
+
+    // Crash-safe WAL replay test for PENDING_REPLACE.
+    {
+        logosdb::internal::WriteAheadLog wal;
+        std::string werr;
+        REQUIRE(wal.open(dir + "/wal.log", werr));
+        float v0_wal[4] = {0.f, 0.f, 0.f, 1.f};
+        int64_t off =
+            wal.append_pending_replace(v0_wal, 4, "wal-replayed", "2026-01-03T00:00:00Z", 0, werr);
+        REQUIRE(off >= 0);
+        wal.close();
+    }
+    db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+    row = logosdb_get(db, 0, &err);
+    REQUIRE(row != nullptr);
+    CHECK(std::string(logosdb_row_text(row)) == "wal-replayed");
+    CHECK(logosdb_row_embedding(row)[3] == doctest::Approx(1.f));
+    logosdb_row_free(row);
+    logosdb_close(db);
+
+    // Verify logosdb_update semantics are unchanged (returns a new id).
+    std::string dir2 = make_temp_dir("update_unchanged_170");
+    logosdb_options_set_max_elements(opts, 16);
+    logosdb_options_set_max_capacity(opts, 0);
+    db = logosdb_open(dir2.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+    uint64_t id0 = logosdb_put(db, v0, 4, "orig", nullptr, &err);
+    uint64_t id1 = logosdb_update(db, id0, v1, 4, "upd", nullptr, &err);
+    CHECK(id1 != id0);
+    CHECK(id1 == 1);
+    logosdb_close(db);
+    logosdb_options_destroy(opts);
+}
+
+TEST_CASE("experimental external keys upsert_by_key (#143)")
+{
+    std::string dir = make_temp_dir("keys_143");
+    logosdb_options_t* opts = logosdb_options_create();
+    logosdb_options_set_dim(opts, 4);
+    logosdb_options_set_distance(opts, LOGOSDB_DIST_COSINE);
+
+    char* err = nullptr;
+    logosdb_t* db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+
+    float v1[4] = {1.f, 0.f, 0.f, 0.f};
+    float v2[4] = {0.f, 1.f, 0.f, 0.f};
+    uint64_t id_a =
+        logosdb_upsert_by_key(db, "doc:alpha", v1, 4, "v1", "2026-01-01T00:00:00Z", &err);
+    REQUIRE(id_a == 0);
+    CHECK(logosdb_count(db) == 1);
+
+    // Upsert same key reuses the slot in place.
+    uint64_t id_a2 =
+        logosdb_upsert_by_key(db, "doc:alpha", v2, 4, "v2", "2026-01-02T00:00:00Z", &err);
+    CHECK(id_a2 == id_a);
+    CHECK(logosdb_count(db) == 1);
+    CHECK(logosdb_count_live(db) == 1);
+
+    uint64_t resolved = 999;
+    CHECK(logosdb_get_id_by_key(db, "doc:alpha", &resolved, &err) == 1);
+    CHECK(resolved == id_a);
+    CHECK(logosdb_get_id_by_key(db, "doc:missing", &resolved, &err) == 0);
+
+    logosdb_row_t* row = logosdb_get_by_key(db, "doc:alpha", &err);
+    REQUIRE(row != nullptr);
+    CHECK(logosdb_row_id(row) == id_a);
+    CHECK(std::string(logosdb_row_text(row)) == "v2");
+    logosdb_row_free(row);
+    logosdb_close(db);
+
+    // Reopen durability.
+    db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+    row = logosdb_get_by_key(db, "doc:alpha", &err);
+    REQUIRE(row != nullptr);
+    CHECK(logosdb_row_id(row) == id_a);
+    CHECK(std::string(logosdb_row_text(row)) == "v2");
+    logosdb_row_free(row);
+
+    // Delete by key.
+    CHECK(logosdb_delete_by_key(db, "doc:alpha", &err) == 0);
+    CHECK(logosdb_get_id_by_key(db, "doc:alpha", &resolved, &err) == 0);
+    CHECK(logosdb_count_live(db) == 0);
+
+    // Re-upsert allocates a new live id.
+    uint64_t id_a3 = logosdb_upsert_by_key(db, "doc:alpha", v1, 4, "v3", nullptr, &err);
+    CHECK(id_a3 == 1);
+    CHECK(logosdb_count_live(db) == 1);
+
+    // logosdb_delete(id) also unbinds key.
+    CHECK(logosdb_delete(db, id_a3, &err) == 0);
+    CHECK(logosdb_get_id_by_key(db, "doc:alpha", &resolved, &err) == 0);
+
+    logosdb_close(db);
+    logosdb_options_destroy(opts);
+}
+
+TEST_CASE("experimental optional payload.bin (#171)")
+{
+    std::string dir = make_temp_dir("payload_171");
+    logosdb_options_t* opts = logosdb_options_create();
+    logosdb_options_set_dim(opts, 4);
+    logosdb_options_set_distance(opts, LOGOSDB_DIST_COSINE);
+
+    char* err = nullptr;
+    logosdb_t* db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+
+    float v0[4] = {1.f, 0.f, 0.f, 0.f};
+    float v1[4] = {0.99f, 0.1f, 0.f, 0.f};
+    float v2[4] = {0.98f, 0.f, 0.2f, 0.f};
+    float v3[4] = {0.97f, 0.f, 0.f, 0.25f};
+    CHECK(logosdb_put(db, v0, 4, "p0", nullptr, &err) == 0);
+    CHECK(logosdb_put(db, v1, 4, "p1", nullptr, &err) == 1);
+    CHECK(logosdb_put(db, v2, 4, "p2", nullptr, &err) == 2);
+    CHECK(logosdb_put(db, v3, 4, "p3", nullptr, &err) == 3);
+
+    // Absent payload.bin: get_payload returns 0, active predicate returns 0 hits without error.
+    logosdb_payload_t out{};
+    CHECK(logosdb_get_payload(db, 0, &out, &err) == 0);
+    logosdb_payload_filter_t f{};
+    logosdb_payload_filter_init(&f);
+    f.has_label = 1;
+    f.label = 7;
+    logosdb_search_result_t* empty_sr = logosdb_search_payload(db, v0, 4, 4, &f, &err);
+    REQUIRE(empty_sr != nullptr);
+    CHECK(logosdb_result_count(empty_sr) == 0);
+    logosdb_result_free(empty_sr);
+
+    // Set payloads.
+    logosdb_payload_t p0{1, 0.5f, 0x03ULL, 0, {}};
+    logosdb_payload_t p1{2, 1.5f, 0x05ULL, 0, {}};
+    logosdb_payload_t p2{1, 2.5f, 0x06ULL, 0, {}};
+    logosdb_payload_t p3{3, 3.5f, 0x08ULL, 0, {}};
+    CHECK(logosdb_set_payload(db, 0, &p0, &err) == 0);
+    CHECK(logosdb_set_payload(db, 1, &p1, &err) == 0);
+    CHECK(logosdb_set_payload(db, 2, &p2, &err) == 0);
+    CHECK(logosdb_set_payload(db, 3, &p3, &err) == 0);
+
+    // Bounds check out-of-range id.
+    CHECK(logosdb_set_payload(db, 99, &p0, &err) == -1);
+    REQUIRE(err != nullptr);
+    free(err);
+    err = nullptr;
+
+    // Filter by label == 1 -> ids 0 and 2.
+    logosdb_payload_filter_init(&f);
+    f.has_label = 1;
+    f.label = 1;
+    logosdb_search_result_t* sr = logosdb_search_payload(db, v0, 4, 4, &f, &err);
+    REQUIRE(sr != nullptr);
+    CHECK(logosdb_result_count(sr) == 2);
+    for (int i = 0; i < logosdb_result_count(sr); ++i)
+    {
+        uint64_t hit_id = logosdb_result_id(sr, i);
+        CHECK((hit_id == 0 || hit_id == 2));
+    }
+    logosdb_result_free(sr);
+
+    // Filter by tag_bits_all == 0x02 and tag_bits_none == 0x04 -> only id 0.
+    logosdb_payload_filter_init(&f);
+    f.tag_bits_all = 0x02ULL;
+    f.tag_bits_none = 0x04ULL;
+    sr = logosdb_search_payload(db, v0, 4, 4, &f, &err);
+    REQUIRE(sr != nullptr);
+    REQUIRE(logosdb_result_count(sr) == 1);
+    CHECK(logosdb_result_id(sr, 0) == 0);
+    logosdb_result_free(sr);
+
+    logosdb_close(db);
+
+    // Reopen durability.
+    db = logosdb_open(dir.c_str(), opts, &err);
+    REQUIRE(db != nullptr);
+    CHECK(logosdb_get_payload(db, 2, &out, &err) == 1);
+    CHECK(out.label == 1);
+    CHECK(out.y == doctest::Approx(2.5f));
+    CHECK(out.tag_bits == 0x06ULL);
+    CHECK((out.flags & LOGOSDB_PAYLOAD_FLAG_PRESENT) != 0);
+
+    logosdb_payload_filter_init(&f);
+    f.tag_bits_any = 0x08ULL;
+    sr = logosdb_search_payload(db, v0, 4, 4, &f, &err);
+    REQUIRE(sr != nullptr);
+    REQUIRE(logosdb_result_count(sr) == 1);
+    CHECK(logosdb_result_id(sr, 0) == 3);
+    logosdb_result_free(sr);
+
+    logosdb_close(db);
+    logosdb_options_destroy(opts);
 }

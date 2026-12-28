@@ -226,6 +226,110 @@ extern "C"
                             const char* timestamp,
                             char** errptr);
 
+    /* Overwrite one existing live row id in place (vector slot + HNSW element
+     * for the same label) without consuming an extra max_elements slot or
+     * increasing count(). Crash-safe via WAL + sync.
+     * Rejects tombstoned or out-of-range ids.
+     * If text is NULL, preserves existing text; if timestamp is NULL, preserves
+     * existing timestamp. Pass "" to clear a field.
+     * Returns 0 on success, -1 on error (*errptr allocated on failure). */
+    int logosdb_replace(logosdb_t* db,
+                        uint64_t id,
+                        const float* embedding,
+                        int dim,
+                        const char* text,
+                        const char* timestamp,
+                        char** errptr);
+
+    /* ── Experimental: external string keys (#143) ───────────────────────
+     * Experimental API: on-disk sidecar format (keys.jsonl) may change
+     * before 2.0.0. Absent file means old databases open unchanged. */
+
+    /* Insert or update a row by external string key.
+     * If key already maps to a live row id, updates that row in place via
+     * replace semantics (reusing the slot without consuming max_elements).
+     * Otherwise inserts a new row and binds key -> new_id.
+     * Key must be non-NULL, non-empty, and <= 1024 bytes.
+     * Returns the row id on success, UINT64_MAX on error. */
+    uint64_t logosdb_upsert_by_key(logosdb_t* db,
+                                   const char* key,
+                                   const float* embedding,
+                                   int dim,
+                                   const char* text,
+                                   const char* timestamp,
+                                   char** errptr);
+
+    /* Resolve an external key to its live row id.
+     * Returns 1 if found (*out_id set), 0 if not found, -1 on error. */
+    int logosdb_get_id_by_key(logosdb_t* db, const char* key, uint64_t* out_id, char** errptr);
+
+    /* Fetch a live row by external string key.
+     * Returns owned logosdb_row_t* (free with logosdb_row_free), or NULL on
+     * not-found / error (*errptr set). */
+    logosdb_row_t* logosdb_get_by_key(logosdb_t* db, const char* key, char** errptr);
+
+    /* Delete a live row by external string key and unbind the key.
+     * Returns 0 on success, -1 on error (key not found, null db, etc.). */
+    int logosdb_delete_by_key(logosdb_t* db, const char* key, char** errptr);
+
+    /* ── Experimental: optional payload.bin (#171) ───────────────────────
+     * Fixed per-row record (label, y, tag_bits, flags) indexed by row id.
+     * Absent payload.bin means no payload predicate and old databases open unchanged. */
+
+#define LOGOSDB_PAYLOAD_FLAG_PRESENT 0x01u
+
+    typedef struct logosdb_payload_t
+    {
+        uint32_t label;
+        float y;
+        uint64_t tag_bits;
+        uint8_t flags;
+        uint8_t reserved[7];
+    } logosdb_payload_t;
+
+    /* Set payload for an existing live row id (bounds-checked, durable write).
+     * Sets LOGOSDB_PAYLOAD_FLAG_PRESENT in flags automatically.
+     * Returns 0 on success, -1 on error. */
+    int logosdb_set_payload(logosdb_t* db,
+                            uint64_t id,
+                            const logosdb_payload_t* payload,
+                            char** errptr);
+
+    /* Batch set payloads with a single durable temp + fsync + rename. */
+    int logosdb_set_payload_batch(logosdb_t* db,
+                                  const uint64_t* ids,
+                                  const logosdb_payload_t* payloads,
+                                  size_t n,
+                                  char** errptr);
+
+    /* Get payload for an existing live row id.
+     * Returns 1 if payload is present (*out filled), 0 if no payload is set
+     * (or payload.bin is absent), -1 on error (null db/out, out-of-range, deleted). */
+    int logosdb_get_payload(logosdb_t* db, uint64_t id, logosdb_payload_t* out, char** errptr);
+
+    /* Integer-only payload filter predicate for HNSW hot path (no JSON parsing). */
+    typedef struct logosdb_payload_filter_t
+    {
+        int has_label; /* 1 to require payload.label == label */
+        uint32_t label;
+        uint64_t tag_bits_all;  /* require (payload.tag_bits & tag_bits_all) == tag_bits_all */
+        uint64_t tag_bits_any;  /* if non-zero, require (payload.tag_bits & tag_bits_any) != 0 */
+        uint64_t tag_bits_none; /* require (payload.tag_bits & tag_bits_none) == 0 */
+        int ef_search;          /* 0 = database value; otherwise 1..LOGOSDB_EF_SEARCH_MAX */
+    } logosdb_payload_filter_t;
+
+    void logosdb_payload_filter_init(logosdb_payload_filter_t* f);
+
+    /* Search with integer-only payload predicate directly on the HNSW hot path.
+     * If payload.bin is absent and a predicate is active, returns 0 hits without failing.
+     * If f is NULL or has no active constraints, behaves like logosdb_search. */
+    logosdb_search_result_t* logosdb_search_payload(logosdb_t* db,
+                                                    const float* query,
+                                                    int dim,
+                                                    int top_k,
+                                                    const logosdb_payload_filter_t* f,
+                                                    char** errptr);
+
     /* Fetch a live row by id (#122). Returns an owned result that the caller
      * must free with logosdb_row_free(). On error returns NULL and sets
      * *errptr (null db, id out of range, or tombstoned).
@@ -670,6 +774,164 @@ class DB
     }
 
     /* Fetch a live row by id. Throws if the id is out of range or tombstoned. */
+    void replace(uint64_t id,
+                 const std::vector<float>& embedding,
+                 const std::string* text = nullptr,
+                 const std::string* timestamp = nullptr)
+    {
+        char* err = nullptr;
+        int rc = logosdb_replace(db_,
+                                 id,
+                                 embedding.data(),
+                                 (int)embedding.size(),
+                                 text ? text->c_str() : nullptr,
+                                 timestamp ? timestamp->c_str() : nullptr,
+                                 &err);
+        if (rc != 0)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_replace: " + msg);
+        }
+    }
+
+    uint64_t upsert_by_key(const std::string& key,
+                           const std::vector<float>& embedding,
+                           const std::string& text = {},
+                           const std::string& timestamp = {})
+    {
+        char* err = nullptr;
+        uint64_t id = logosdb_upsert_by_key(db_,
+                                            key.c_str(),
+                                            embedding.data(),
+                                            (int)embedding.size(),
+                                            text.empty() ? nullptr : text.c_str(),
+                                            timestamp.empty() ? nullptr : timestamp.c_str(),
+                                            &err);
+        if (err)
+        {
+            std::string msg(err);
+            free(err);
+            throw std::runtime_error("logosdb_upsert_by_key: " + msg);
+        }
+        return id;
+    }
+
+    bool get_id_by_key(const std::string& key, uint64_t& out_id) const
+    {
+        char* err = nullptr;
+        int rc = logosdb_get_id_by_key(db_, key.c_str(), &out_id, &err);
+        if (rc < 0)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_get_id_by_key: " + msg);
+        }
+        return rc == 1;
+    }
+
+    Row get_by_key(const std::string& key) const
+    {
+        char* err = nullptr;
+        logosdb_row_t* r = logosdb_get_by_key(db_, key.c_str(), &err);
+        if (!r)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_get_by_key: " + msg);
+        }
+        Row row;
+        row.id = logosdb_row_id(r);
+        int d = logosdb_row_dim(r);
+        const float* emb = logosdb_row_embedding(r);
+        if (emb && d > 0)
+            row.embedding.assign(emb, emb + d);
+        const char* t = logosdb_row_text(r);
+        const char* ts = logosdb_row_timestamp(r);
+        row.text = t ? t : "";
+        row.timestamp = ts ? ts : "";
+        logosdb_row_free(r);
+        return row;
+    }
+
+    void delete_by_key(const std::string& key)
+    {
+        char* err = nullptr;
+        if (logosdb_delete_by_key(db_, key.c_str(), &err) != 0)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_delete_by_key: " + msg);
+        }
+    }
+
+    void set_payload_batch(const std::vector<uint64_t>& ids,
+                           const std::vector<logosdb_payload_t>& payloads)
+    {
+        if (ids.size() != payloads.size())
+            throw std::runtime_error("logosdb_set_payload_batch: ids and payloads size mismatch");
+        if (ids.empty())
+            return;
+        char* err = nullptr;
+        if (logosdb_set_payload_batch(db_, ids.data(), payloads.data(), ids.size(), &err) != 0)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_set_payload_batch: " + msg);
+        }
+    }
+
+    void set_payload(uint64_t id, const logosdb_payload_t& payload)
+    {
+        char* err = nullptr;
+        if (logosdb_set_payload(db_, id, &payload, &err) != 0)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_set_payload: " + msg);
+        }
+    }
+
+    bool get_payload(uint64_t id, logosdb_payload_t& out) const
+    {
+        char* err = nullptr;
+        int rc = logosdb_get_payload(db_, id, &out, &err);
+        if (rc < 0)
+        {
+            std::string msg = err ? err : "unknown";
+            free(err);
+            throw std::runtime_error("logosdb_get_payload: " + msg);
+        }
+        return rc == 1;
+    }
+
+    std::vector<SearchHit> search_payload(const std::vector<float>& query,
+                                          int top_k,
+                                          const logosdb_payload_filter_t& filter) const
+    {
+        char* err = nullptr;
+        logosdb_search_result_t* r =
+            logosdb_search_payload(db_, query.data(), (int)query.size(), top_k, &filter, &err);
+        if (err)
+        {
+            std::string msg(err);
+            free(err);
+            throw std::runtime_error("logosdb_search_payload: " + msg);
+        }
+        std::vector<SearchHit> hits;
+        int n = logosdb_result_count(r);
+        hits.reserve(n);
+        for (int i = 0; i < n; ++i)
+        {
+            const char* t = logosdb_result_text(r, i);
+            const char* ts = logosdb_result_timestamp(r, i);
+            hits.push_back(
+                {logosdb_result_id(r, i), logosdb_result_score(r, i), t ? t : "", ts ? ts : ""});
+        }
+        logosdb_result_free(r);
+        return hits;
+    }
+
     Row get(uint64_t id)
     {
         char* err = nullptr;

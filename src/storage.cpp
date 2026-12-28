@@ -505,6 +505,78 @@ uint64_t VectorStorage::append(const float* vec, int dim, std::string& err)
     return id;
 }
 
+bool VectorStorage::overwrite(uint64_t id, const float* vec, int dim, std::string& err)
+{
+    if (fd_ < 0)
+    {
+        err = "not open";
+        return false;
+    }
+    if ((uint32_t)dim != header_.dim)
+    {
+        err = "dim mismatch on overwrite";
+        return false;
+    }
+    if (id >= header_.n_rows)
+    {
+        err = "overwrite: id out of range";
+        return false;
+    }
+
+    StorageDtype dtype = static_cast<StorageDtype>(header_.dtype);
+    size_t stride = row_stride(dim, dtype);
+    size_t offset = sizeof(StorageHeader) + static_cast<size_t>(id) * stride;
+
+    if (dtype == DTYPE_FLOAT32)
+    {
+        if (file_pwrite(fd_, vec, stride, offset) != static_cast<int64_t>(stride))
+        {
+            err = "pwrite overwrite vec failed";
+            return false;
+        }
+    }
+    else if (dtype == DTYPE_FLOAT16)
+    {
+        std::vector<uint16_t> half(dim);
+        for (int i = 0; i < dim; ++i)
+        {
+            half[i] = float32_to_float16(vec[i]);
+        }
+        if (file_pwrite(fd_, half.data(), stride, offset) != static_cast<int64_t>(stride))
+        {
+            err = "pwrite overwrite float16 vec failed";
+            return false;
+        }
+    }
+    else if (dtype == DTYPE_INT8)
+    {
+        float vec_scale = compute_int8_scale(vec, dim);
+        bool scale_updated = false;
+        if (vec_scale > header_.scale)
+        {
+            header_.scale = vec_scale;
+            scale_updated = true;
+        }
+        std::vector<int8_t> quantized(dim);
+        quantize_float32_to_int8(vec, quantized.data(), dim, header_.scale);
+        if (file_pwrite(fd_, quantized.data(), stride, offset) != static_cast<int64_t>(stride))
+        {
+            err = "pwrite overwrite int8 vec failed";
+            return false;
+        }
+        if (scale_updated)
+        {
+            if (file_pwrite(fd_, &header_, sizeof(header_), 0) !=
+                static_cast<int64_t>(sizeof(header_)))
+            {
+                err = "pwrite overwrite header failed";
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 uint64_t VectorStorage::append_batch(const float* data, int n, int dim, std::string& err)
 {
     if (fd_ < 0)

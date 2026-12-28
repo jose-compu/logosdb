@@ -30,12 +30,21 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     if [[ "$remote_sha" = 0000000000000000000000000000000000000000 ]]; then
         base="$(git merge-base origin/main "$local_sha" 2>/dev/null || true)"
         if [[ -z "${base:-}" ]]; then
-            mapfile -t paths < <(git diff-tree --no-commit-id --name-only -r "$local_sha")
+            paths=()
+            while IFS= read -r _f; do
+                [[ -n "$_f" ]] && paths+=("$_f")
+            done < <(git diff-tree --no-commit-id --name-only -r "$local_sha")
         else
-            mapfile -t paths < <(git diff --name-only "$base" "$local_sha")
+            paths=()
+            while IFS= read -r _f; do
+                [[ -n "$_f" ]] && paths+=("$_f")
+            done < <(git diff --name-only "$base" "$local_sha")
         fi
     else
-        mapfile -t paths < <(git diff --name-only "$remote_sha" "$local_sha")
+        paths=()
+        while IFS= read -r _f; do
+            [[ -n "$_f" ]] && paths+=("$_f")
+        done < <(git diff --name-only "$remote_sha" "$local_sha")
     fi
     [[ ${#paths[@]} -eq 0 ]] && continue
 
