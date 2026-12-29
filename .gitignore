@@ -47,3 +47,6 @@ product/
 benchmarks/breadbowl/work/
 benchmarks/breadbowl/**/*.zip
 .venv/
+
+# Benchmark scratch databases
+benchmarks/core/.tmp_*/

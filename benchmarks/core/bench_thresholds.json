@@ -1,0 +1,15 @@
+{
+  "note": "Smoke alarm, not a measurement. Shared GitHub runners are noisy, so each benchmark runs `repeats` times and the best value per metric is compared with benchmarks/core/results/ci_baseline.json. A failure means: rerun once, then look for a real regression.",
+  "repeats": 5,
+  "recall_max_drop": 0.01,
+  "time_max_slowdown": 0.25,
+  "metrics": [
+    {"bench": "search_primitives", "path": "unfiltered_recall_at_10_mean", "kind": "recall"},
+    {"bench": "search_primitives", "path": "search_latency_s.p50", "kind": "time"},
+    {"bench": "search_primitives", "path": "search_batch_100_s", "kind": "time"},
+    {"bench": "capacity_growth", "path": "runs[mode=no_growth].recall_at_10_after_last_doubling", "kind": "recall"},
+    {"bench": "capacity_growth", "path": "runs[mode=growth].recall_at_10_after_last_doubling", "kind": "recall"},
+    {"bench": "capacity_growth", "path": "runs[mode=no_growth].insert_wall_s", "kind": "time"},
+    {"bench": "capacity_growth", "path": "runs[mode=growth].insert_wall_s", "kind": "time"}
+  ]
+}

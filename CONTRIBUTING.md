@@ -130,6 +130,44 @@ cd build
 ./logosdb-bench --dim 2048 --counts 1000,10000,100000
 ```
 
+### Weekly benchmark gate (`bench.yml`)
+
+`.github/workflows/bench.yml` runs every Monday, on demand (Actions, Bench,
+Run workflow), and on pull requests that change the gate itself. It builds the
+package, runs `benchmarks/core/search_primitives.py` and
+`benchmarks/core/capacity_growth.py` at their default sizes several times on
+`ubuntu-24.04`, and compares the best value per metric with
+`benchmarks/core/results/ci_baseline.json` using `scripts/bench_compare.py`.
+
+It fails when recall@10 drops by more than 0.01, or when p50 latency or batch
+wall time is more than 25% slower. Thresholds live in
+`benchmarks/core/bench_thresholds.json`. Shared runners are noisy: treat a
+failure as a smoke alarm, rerun once, then look for a real regression. The job
+never downloads a model and never writes the baseline.
+
+To refresh the baseline (only together with a change or release that
+justifies new numbers):
+
+1. Run Bench on the commit you want as the reference (Actions, Bench, Run workflow).
+2. Download its `bench-results` artifact and check the per-run JSON files look sane.
+3. Copy `summary.json` over `benchmarks/core/results/ci_baseline.json` and
+   commit it in the same pull request, saying why the numbers moved.
+
+```bash
+gh run download <run-id> -n bench-results -D /tmp/bench
+cp /tmp/bench/summary.json benchmarks/core/results/ci_baseline.json
+```
+
+Local check against the baseline (numbers from a laptop will not match the
+runner; use this to test the script, not to refresh the baseline):
+
+```bash
+mkdir -p /tmp/bench-out
+python benchmarks/core/search_primitives.py --out /tmp/bench-out/search_primitives.1.json
+python benchmarks/core/capacity_growth.py --out /tmp/bench-out/capacity_growth.1.json
+python scripts/bench_compare.py --current-dir /tmp/bench-out
+```
+
 ## Code Style
 
 We follow these conventions:

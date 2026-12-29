@@ -48,6 +48,7 @@ crewai = ["numpy>=1.21"]
 
 [project.scripts]
 logosdb-vibe = "logosdb._vibe_cli:main"
+logosdb-http = "logosdb.http_server:main"
 
 [project.urls]
 Homepage = "https://github.com/jose-compu/logosdb"

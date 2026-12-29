@@ -1,0 +1,30 @@
+{
+  "fixture": {
+    "n_vectors": 5000,
+    "dim": 128,
+    "batch": 100,
+    "n_queries": 500,
+    "k": 10,
+    "ef_search": 64,
+    "seed": 42
+  },
+  "logosdb_version": "1.14.0",
+  "machine": "Linux x86_64 python 3.9.25",
+  "in_process": {
+    "upsert_wall_s": 0.8435543010054971,
+    "upserts_per_sec": 5927.3007013776305,
+    "query_latency_s": {
+      "p50": 8.953300130087882e-05,
+      "p95": 0.00010464899969520047
+    }
+  },
+  "http_loopback": {
+    "upsert_wall_s": 1.391372368998418,
+    "upserts_per_sec": 3593.574309370006,
+    "query_latency_s": {
+      "p50": 0.0005740330016124062,
+      "p95": 0.0006734940034220926
+    }
+  },
+  "http_query_p50_overhead_s": 0.0004845000003115274
+}

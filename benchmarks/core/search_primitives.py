@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Offline search-primitives benchmark (not run in CI)."""
+"""Search-primitives benchmark.
+
+The default mode (no flags) also runs weekly in `.github/workflows/bench.yml`,
+which writes to a temporary path with `--out` and compares against
+`benchmarks/core/results/ci_baseline.json` (see CONTRIBUTING.md).
+"""
 
 from __future__ import annotations
 
@@ -337,6 +342,12 @@ def main() -> None:
         action="store_true",
         help="One-shot probe B (M=32, ef_construction=400, ef=64 on 10k)",
     )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=OUT,
+        help="Output path for the default run (default: results/search_primitives.json)",
+    )
     args = parser.parse_args()
     if args.probe_b:
         run_probe_b()
@@ -404,8 +415,9 @@ def main() -> None:
 
     f_min = db.search(queries[0], K, min_score=2.0)
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(
+    out_path: Path = args.out
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
         json.dumps(
             {
                 "fixture": {"n_vectors": N, "dim": DIM, "n_queries": N_QUERY, "seed": SEED},
@@ -425,7 +437,7 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
-    print(f"Wrote {OUT}")
+    print(f"Wrote {out_path}")
     print(f"Probe A unfiltered recall@10={recall_hits / N_QUERY:.3f}")
 
 
