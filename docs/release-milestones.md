@@ -117,3 +117,8 @@ As of **1.0.0**, the project commits to stable semver for the public C API and s
   * [#170](https://github.com/jose-compu/logosdb/issues/170) - `logosdb_replace`: WAL-backed in-place overwrite keeping the same row id without consuming extra `max_elements` slots (C/C++, Python, Node.js).
   * [#143](https://github.com/jose-compu/logosdb/issues/143) - Experimental external string keys (`keys.jsonl`, `upsert_by_key`, `get_by_key`, `delete_by_key`) with slot reuse via `replace` and ADR in `docs/adr-external-keys.md`.
   * [#171](https://github.com/jose-compu/logosdb/issues/171) - Experimental optional `payload.bin` fixed records (`label`, `y`, `tag_bits`, `flags`) with durable temp+fsync+rename writes and integer-only HNSW hot-path filtering (`search_payload`).
+
+### **SHIPPED** 1.15.0 (2026-12-29) - minor - HTTP data plane and benchmark gate
+
+  * [#124](https://github.com/jose-compu/logosdb/issues/124) - `logosdb-http`: Pinecone-like upsert, query, fetch, delete and describe over `VectorClient` with OpenAPI, namespace isolation, a 127.0.0.1 default bind, and an API key required for non-loopback binds (Python). See `docs/http-service.md`.
+  * [#199](https://github.com/jose-compu/logosdb/issues/199) - Benchmark gate tooling: `scripts/bench_compare.py` and `benchmarks/core/bench_thresholds.json` fail on a recall@10 drop above 0.01 or a slowdown above 25% against a CI baseline.
