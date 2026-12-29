@@ -1,0 +1,34 @@
+{
+  "core_version": "1.15.0",
+  "mcp_version": "1.4.15",
+  "n8n_version": "1.1.0",
+  "date": "2026-12-29",
+  "prev_tag": "v1.14.0",
+  "release_kind": "Minor",
+  "issue": [
+    124,
+    199
+  ],
+  "issue_title": "HTTP data plane and benchmark gate",
+  "title": "HTTP data plane: Pinecone-like REST over VectorClient, plus a benchmark regression gate",
+  "change_summary": "Adds `logosdb-http` (#124), an optional Pinecone-like HTTP data plane over `VectorClient` in the Python package: `POST /vectors/upsert`, `POST /query`, `POST /vectors/fetch`, `POST /vectors/delete`, `GET /describe`, and an OpenAPI document, with namespace isolation. It binds to 127.0.0.1 by default and refuses a non-loopback bind without an API key. Adds benchmark gate tooling (#199): `scripts/bench_compare.py` compares best-of-N core benchmark runs with a CI baseline and fails on a recall@10 drop above 0.01 or a slowdown above 25%. On 5,000 x 128 (`ef_search=64`), a top-10 query over loopback HTTP takes 0.574 ms median vs 0.090 ms in process.",
+  "bindings_note": "Python package only (standard library HTTP server, no new dependency). C/C++ and Node.js APIs and the on-disk format are unchanged. logosdb-mcp-server 1.4.15 depends on logosdb ^1.15.0. Codex plugin 0.3.8.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "A localhost REST server for tools that cannot load the library.",
+  "highlights": [
+    {
+      "name": "logosdb-http",
+      "desc": "Upsert, query, fetch, delete, describe over JSON, OpenAPI included."
+    },
+    {
+      "name": "Safe by default",
+      "desc": "Binds 127.0.0.1; remote binds need an API key."
+    },
+    {
+      "name": "Benchmark gate",
+      "desc": "Fails on a recall drop or a 25% slowdown vs baseline."
+    }
+  ],
+  "install": "pip install logosdb   \u00b7   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}

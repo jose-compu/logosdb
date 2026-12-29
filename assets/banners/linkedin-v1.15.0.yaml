@@ -1,0 +1,18 @@
+version: "1.15.0"
+title: "HTTP data plane"
+date: "2026-12-29"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "A localhost REST server for tools that cannot load the library."
+highlights:
+  - name: "logosdb-http"
+    desc: "Upsert, query, fetch, delete, describe over JSON, OpenAPI included."
+  - name: "Safe by default"
+    desc: "Binds 127.0.0.1; remote binds need an API key."
+  - name: "Benchmark gate"
+    desc: "Fails on a recall drop or a 25% slowdown vs baseline."
+packages:
+  - { label: "PyPI logosdb", version: "1.15.0" }
+  - { label: "npm logosdb", version: "1.15.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.15" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"
