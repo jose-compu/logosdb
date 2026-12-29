@@ -119,3 +119,26 @@ logosdb-bench --dim 2048 --counts 1000,10000,100000
 
 LogosDB uses the same HNSW implementation as ChromaDB (hnswlib) but eliminates Python overhead, SQLite serialization, and Sentence Transformer coupling. The result is a leaner library optimized for the single use case of embedded semantic memory for LLM inference.
 
+
+## HTTP data plane overhead (1.15.0)
+
+`benchmarks/http/rest_server.py`: 5,000 x 128-dim vectors upserted in batches
+of 100, then 500 top-10 queries (`ef_search=64`), once through `VectorClient`
+in process and once through `logosdb-http` on 127.0.0.1 with a keep-alive
+connection. Linux x86_64, Python 3.9 (`benchmarks/http/results/rest_server.json`):
+
+| Path | Upserts/s | Query p50 | Query p95 |
+|---|---|---|---|
+| In process (`VectorClient`) | 5,927 | 0.090 ms | 0.105 ms |
+| HTTP loopback (`logosdb-http`) | 3,594 | 0.574 ms | 0.673 ms |
+
+HTTP adds about 0.5 ms per query, mostly JSON encoding of the 128 floats and
+the request round trip. Use the in-process APIs when you can load them.
+
+## Weekly benchmark gate
+
+`.github/workflows/bench.yml` reruns `benchmarks/core/search_primitives.py`
+and `benchmarks/core/capacity_growth.py` every week on `ubuntu-24.04` and
+fails on a recall@10 drop above 0.01 or a slowdown above 25% against
+`benchmarks/core/results/ci_baseline.json`. See CONTRIBUTING.md for how to
+refresh the baseline.

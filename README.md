@@ -48,6 +48,7 @@ npm install logosdb @langchain/core
 - `sync()`, `compact`, and optional float16/int8 storage dtypes on Python and Node.
 - Thread-safe API on one open handle; single-writer per database directory.
 - LangChain, LlamaIndex, and other Python adapters; MCP tools for index/search over project files.
+- Optional Pinecone-like HTTP data plane (`logosdb-http`): upsert, query, fetch, delete, describe, OpenAPI; localhost by default, API key for remote binds (1.15.0).
 
 Local embeddings for examples and the MCP server use **MiniLM** (`sentence-transformers/all-MiniLM-L6-v2` in Python, `Xenova/all-MiniLM-L6-v2` in Node unless `TRANSFORMERS_MODEL` is set). **BreadBowl-Embed** is optional, Python only. See [docs/breadbowl-embed.md](docs/breadbowl-embed.md).
 
@@ -154,6 +155,21 @@ npm install logosdb-mcp-server@1.4.13
 
 Setup, tools, chunking, and embedding providers are documented in [mcp/README.md](mcp/README.md). Codex users: [plugins/codex-semantic-memory](plugins/codex-semantic-memory/README.md).
 
+## HTTP service
+
+LogosDB is embedded first. When a tool cannot load the library (remote n8n, another language, a separate container), `logosdb-http` serves one root over a Pinecone-like JSON API:
+
+```bash
+logosdb-http --root ./vectors --dim 384          # binds 127.0.0.1:8080
+LOGOSDB_HTTP_API_KEY=... logosdb-http --root ./vectors --dim 384 --host 0.0.0.0
+```
+
+Routes: `POST /vectors/upsert`, `POST /query`, `POST /vectors/fetch`, `POST /vectors/delete`, `GET /describe`, `GET /openapi.json`. Namespaces are isolated. Binding outside localhost requires an API key (`Api-Key` header).
+
+**Single writer:** one server process owns the root directory; do not open the same root from another process while it runs.
+
+Details, options, and curl examples: [docs/http-service.md](docs/http-service.md).
+
 ## Roadmap
 
 ### **SHIPPED** [1.13.0](https://github.com/jose-compu/logosdb/releases/tag/v1.14.0) — minor — Framework adapters
@@ -181,6 +197,7 @@ Shipped milestone notes: [docs/release-milestones.md](docs/release-milestones.md
 | On-prem RAG patterns | [docs/rag-on-prem.md](docs/rag-on-prem.md) |
 | BreadBowl-Embed slots | [docs/breadbowl-embed.md](docs/breadbowl-embed.md) |
 | Benchmarks and VectorDB Bench | [docs/benchmarks.md](docs/benchmarks.md) |
+| HTTP service (Pinecone-like REST) | [docs/http-service.md](docs/http-service.md) |
 | C/C++ API | [include/logosdb/logosdb.h](include/logosdb/logosdb.h), [docs/api-examples.md](docs/api-examples.md) |
 | Security | [SECURITY.md](SECURITY.md) |
 

@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Offline HNSW capacity growth benchmark (not run in CI)."""
+"""HNSW capacity growth benchmark.
+
+Runs weekly in `.github/workflows/bench.yml` with `--out`; the result is
+compared against `benchmarks/core/results/ci_baseline.json` (see CONTRIBUTING.md).
+"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import resource
@@ -59,6 +64,7 @@ def run_mode(label: str, max_elements: int) -> dict:
 
     windows: list[dict] = []
     recall_before_doubling: float | None = None
+    insert_wall_s = 0.0
     i = 0
     while i < N:
         cap_before = db.index_capacity()
@@ -67,6 +73,7 @@ def run_mode(label: str, max_elements: int) -> dict:
         for j in range(i, end):
             db.put(vecs[j])
         elapsed = time.perf_counter() - t0
+        insert_wall_s += elapsed
         n_this = end - i
         cap_after = db.index_capacity()
         windows.append(
@@ -99,6 +106,7 @@ def run_mode(label: str, max_elements: int) -> dict:
         "mode": label,
         "max_elements_initial": max_elements,
         "windows": windows,
+        "insert_wall_s": insert_wall_s,
         "peak_rss_mb": peak_rss_mb,
         "recall_at_10_before_first_doubling": recall_before_doubling,
         "recall_at_10_after_last_doubling": recall_after_growth,
@@ -106,10 +114,16 @@ def run_mode(label: str, max_elements: int) -> dict:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", type=Path, default=None, help="Also write the JSON result to this path")
+    args = parser.parse_args()
     no_growth = run_mode("no_growth", max_elements=max(N, 2048))
     growth = run_mode("growth", max_elements=WINDOW)
     out = {"dim": DIM, "n_vectors": N, "window": WINDOW, "runs": [no_growth, growth]}
     print(json.dumps(out, indent=2))
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     for run in out["runs"]:
         if run["recall_at_10_before_first_doubling"] < 0.90:
             sys.exit(1)
