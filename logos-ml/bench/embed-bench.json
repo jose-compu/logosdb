@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-30T13:33:16.641Z",
+  "host": {
+    "node": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": 8,
+    "cpu_model": "Intel(R) Xeon(R) Processor"
+  },
+  "model": {
+    "key": "all-MiniLM-L6-v2",
+    "hub_repo": "Xenova/all-MiniLM-L6-v2",
+    "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+    "dtype": "q8",
+    "dim": 384,
+    "files": [
+      {
+        "path": "onnx/model_quantized.onnx",
+        "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+        "bytes": 22972370
+      },
+      {
+        "path": "tokenizer.json",
+        "sha256": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+        "bytes": 711661
+      },
+      {
+        "path": "tokenizer_config.json",
+        "sha256": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+        "bytes": 366
+      },
+      {
+        "path": "config.json",
+        "sha256": "7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7",
+        "bytes": 650
+      }
+    ],
+    "sha256_verified": true
+  },
+  "timing": {
+    "download_s": 0.535,
+    "open_verify_ms": 70.465,
+    "model_load_ms": 265.827
+  },
+  "embed": {
+    "sentences": 64,
+    "batch_size": 32,
+    "repeats": 5,
+    "batch_p50_ms": 45.087,
+    "batch_p95_ms": 101.863,
+    "sentences_per_sec": 574.6,
+    "cache_hit_64_ms": 0.274
+  },
+  "store": {
+    "upsert_64_ms": 35.532,
+    "search_k10_p50_ms": 0.041,
+    "search_k10_p95_ms": 0.072,
+    "self_recall_at_1": 1,
+    "flush_ms": 3.789
+  },
+  "envelope": {
+    "encode_us": 2.469,
+    "decode_us": 1.193,
+    "bytes": 138
+  },
+  "keymap": {
+    "keys": 10000,
+    "save_ms": 10.664,
+    "load_ms": 9.559
+  }
+}

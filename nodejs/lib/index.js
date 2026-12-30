@@ -425,6 +425,20 @@ function compact(src, dst) {
   bindings.compact(src, dst);
 }
 
+/**
+ * Take a non-blocking exclusive advisory lock on `path` (POSIX flock, Windows LockFileEx).
+ * The file is created when missing (mode 0600). Throws when another holder has it.
+ * Call release() when done; the lock is also dropped when the process exits.
+ * @param {string} path
+ * @returns {{ path: string, held: boolean, release(): void }}
+ */
+function lockFile(path) {
+  if (typeof path !== 'string' || path.length === 0) {
+    throw new TypeError('lockFile: path must be a non-empty string');
+  }
+  return new bindings.FileLock(path);
+}
+
 function assertDim(embedding, dim, op) {
   const isArray = Array.isArray(embedding);
   const isF32 =
@@ -452,4 +466,5 @@ module.exports = {
   VERSION,
   normalizeL2,
   compact,
+  lockFile,
 };

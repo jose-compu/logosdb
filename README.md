@@ -170,6 +170,10 @@ Routes: `POST /vectors/upsert`, `POST /query`, `POST /vectors/fetch`, `POST /vec
 
 Details, options, and curl examples: [docs/http-service.md](docs/http-service.md).
 
+## logos-ml (0.1.0, in this repository)
+
+[`logos-ml/`](logos-ml/README.md) is the classical-ML layer on LogosDB (Node ESM). 0.1.0 ships the workspace, a manifest that pins the model by Hub revision and sha256, an ONNX embedder (MiniLM by default), JSON envelopes, a JSON keymap and a workspace lock. The model gate (`logos-ml/bench/model_gate.py`) measured the ONNX candidates on CPU and kept MiniLM as the default. BreadBowl-Embed stays opt-in and Python only. logos-ml is not on npm yet.
+
 ## Roadmap
 
 ### **SHIPPED** [1.15.0](https://github.com/jose-compu/logosdb/releases/tag/v1.15.0) - minor - HTTP data plane and benchmark gate
@@ -204,6 +208,7 @@ Shipped milestone notes: [docs/release-milestones.md](docs/release-milestones.md
 | Disk and RAM sizing | [docs/sizing.md](docs/sizing.md) |
 | On-prem RAG patterns | [docs/rag-on-prem.md](docs/rag-on-prem.md) |
 | BreadBowl-Embed slots | [docs/breadbowl-embed.md](docs/breadbowl-embed.md) |
+| logos-ml workspace and model gate | [logos-ml/README.md](logos-ml/README.md) |
 | Benchmarks and VectorDB Bench | [docs/benchmarks.md](docs/benchmarks.md) |
 | HTTP service (Pinecone-like REST) | [docs/http-service.md](docs/http-service.md) |
 | C/C++ API | [include/logosdb/logosdb.h](include/logosdb/logosdb.h), [docs/api-examples.md](docs/api-examples.md) |

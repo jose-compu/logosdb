@@ -1,0 +1,400 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-30T13:23:30Z",
+  "policy": {
+    "default_embedder": "all-MiniLM-L6-v2",
+    "replace_margin": 0.02,
+    "breadbowl": "opt-in, Python only, measured only; never the default"
+  },
+  "host": {
+    "python": "3.12.16",
+    "platform": "Linux-6.12.115+-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "cpu_count": 8,
+    "onnxruntime": "1.32.0",
+    "device": "cpu"
+  },
+  "settings": {
+    "onnx_file": "onnx/model_quantized.onnx",
+    "dtype": "q8",
+    "pooling": "mean",
+    "normalize": "l2",
+    "max_tokens": 256,
+    "batch_size": 32,
+    "custom_ops": "none registered on the ONNX Runtime session"
+  },
+  "fixtures": {
+    "speed": {
+      "source": "20 newsgroups texts, MiniLM tokenizer",
+      "passages": 64,
+      "passage_tokens": 126,
+      "queries": 32,
+      "query_tokens": 16
+    },
+    "newsgroups": {
+      "categories": [
+        "alt.atheism",
+        "comp.graphics",
+        "sci.med",
+        "soc.religion.christian"
+      ],
+      "remove": [
+        "headers",
+        "footers",
+        "quotes"
+      ],
+      "max_per_class": 400,
+      "n": 1600,
+      "test_size": 0.25,
+      "random_state": 42
+    },
+    "sts_b_dev": {
+      "repo": "sentence-transformers/stsb",
+      "revision": "ab7a5ac0e35aa22088bdcf23e7fd99b220e53308",
+      "file": "data/validation-00000-of-00001.parquet",
+      "sha256": "9c6e0e9881f1b398abe3e439a482f4686305c3784568c462f6bba58bdff03b0a"
+    },
+    "rerank": {
+      "dataset": "BEIR SciFact test",
+      "repo": "BeIR/scifact",
+      "revision": "b3b5335604bf5ee3c4447671af975ea25143d4f5",
+      "qrels_repo": "BeIR/scifact-qrels",
+      "qrels_revision": "2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029",
+      "sha256": {
+        "corpus/corpus-00000-of-00001.parquet": "243324b35f03d82bd6d98a5f575966876e86cad7ce16e5333a35b1b793dc4f45",
+        "queries/queries-00000-of-00001.parquet": "1c37956c5dc8b810b60302323c24d1a9e79e26411ba8f5ad9d0888642e2a9034",
+        "test.tsv": "0864bb985e0ca2367ba217977e72004d549054b2b06666ed9d4825ac7c21284c"
+      },
+      "queries": 50,
+      "corpus": 5183,
+      "first_stage": "all-MiniLM-L6-v2",
+      "depth": 20,
+      "cross_encoder_max_tokens": 512
+    }
+  },
+  "embedders": [
+    {
+      "key": "all-MiniLM-L6-v2",
+      "repo": "Xenova/all-MiniLM-L6-v2",
+      "dim": 384,
+      "runtime": "onnx",
+      "query_prefix": "",
+      "passage_prefix": "",
+      "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "sha256": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+          "bytes": 22972370
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+          "bytes": 711661
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+          "bytes": 366
+        },
+        {
+          "path": "config.json",
+          "sha256": "7135149f7cffa1a573466c6e4d8423ed73b62fd2332c575bf738a0d033f70df7",
+          "bytes": 650
+        }
+      ],
+      "speed": {
+        "batch_size": 32,
+        "repeats": 5,
+        "passages": 64,
+        "queries": 32,
+        "passage_batch_p50_ms": 129.078,
+        "passage_batch_p95_ms": 165.611,
+        "passage_p50_ms": 4.034,
+        "passage_p95_ms": 5.175,
+        "passages_per_sec": 238.2,
+        "query_p50_ms": 1.428,
+        "query_p95_ms": 1.997
+      },
+      "quality": {
+        "classifier": {
+          "logreg_accuracy": 0.8775,
+          "macro_f1": 0.8774,
+          "nearest_centroid_macro_f1": 0.8834,
+          "train": 1200,
+          "test": 400
+        },
+        "clustering": {
+          "ari": 0.6058,
+          "nmi": 0.6211,
+          "n": 1600
+        },
+        "sts_b_dev": {
+          "spearman": 0.8659,
+          "pairs": 1500
+        },
+        "wall_s": 42.21
+      },
+      "status": "measured"
+    },
+    {
+      "key": "bge-small-en-v1.5",
+      "repo": "Xenova/bge-small-en-v1.5",
+      "dim": 384,
+      "runtime": "onnx",
+      "query_prefix": "",
+      "passage_prefix": "",
+      "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "sha256": "6c9c6101a956d62dfb5e7190c538226c0c5bb9cb27b651234b6df063ee7dbfe4",
+          "bytes": 34014426
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+          "bytes": 711396
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+          "bytes": 366
+        },
+        {
+          "path": "config.json",
+          "sha256": "fa73f90bf92c8cace1fbcb709626306f2bdbc9ea3e5b5f94b440df9b6aa56350",
+          "bytes": 683
+        }
+      ],
+      "speed": {
+        "batch_size": 32,
+        "repeats": 5,
+        "passages": 64,
+        "queries": 32,
+        "passage_batch_p50_ms": 129.281,
+        "passage_batch_p95_ms": 164.516,
+        "passage_p50_ms": 4.04,
+        "passage_p95_ms": 5.141,
+        "passages_per_sec": 235.6,
+        "query_p50_ms": 2.591,
+        "query_p95_ms": 3.058
+      },
+      "quality": {
+        "classifier": {
+          "logreg_accuracy": 0.8975,
+          "macro_f1": 0.8978,
+          "nearest_centroid_macro_f1": 0.8536,
+          "train": 1200,
+          "test": 400
+        },
+        "clustering": {
+          "ari": 0.6247,
+          "nmi": 0.638,
+          "n": 1600
+        },
+        "sts_b_dev": {
+          "spearman": 0.8944,
+          "pairs": 1500
+        },
+        "wall_s": 110.05
+      },
+      "status": "measured"
+    },
+    {
+      "key": "multilingual-e5-small",
+      "repo": "Xenova/multilingual-e5-small",
+      "dim": 384,
+      "runtime": "onnx",
+      "query_prefix": "query: ",
+      "passage_prefix": "passage: ",
+      "revision": "761b726dd34fb83930e26aab4e9ac3899aa1fa78",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "sha256": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+          "bytes": 118308185
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+          "bytes": 17082730
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+          "bytes": 443
+        },
+        {
+          "path": "config.json",
+          "sha256": "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1",
+          "bytes": 658
+        }
+      ],
+      "speed": {
+        "batch_size": 32,
+        "repeats": 5,
+        "passages": 64,
+        "queries": 32,
+        "passage_batch_p50_ms": 180.728,
+        "passage_batch_p95_ms": 202.505,
+        "passage_p50_ms": 5.648,
+        "passage_p95_ms": 6.328,
+        "passages_per_sec": 174.3,
+        "query_p50_ms": 3.071,
+        "query_p95_ms": 3.831
+      },
+      "quality": {
+        "classifier": {
+          "logreg_accuracy": 0.88,
+          "macro_f1": 0.8798,
+          "nearest_centroid_macro_f1": 0.88,
+          "train": 1200,
+          "test": 400
+        },
+        "clustering": {
+          "ari": 0.5161,
+          "nmi": 0.5625,
+          "n": 1600
+        },
+        "sts_b_dev": {
+          "spearman": 0.8718,
+          "pairs": 1500
+        },
+        "wall_s": 93.03
+      },
+      "status": "measured"
+    }
+  ],
+  "rerankers": [
+    {
+      "key": "ms-marco-MiniLM-L-6-v2",
+      "repo": "Xenova/ms-marco-MiniLM-L-6-v2",
+      "runtime": "onnx",
+      "revision": "a09144355adeed5f58c8ed011d209bf8ee5a1fec",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "sha256": "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe",
+          "bytes": 23143499
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+          "bytes": 711396
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53",
+          "bytes": 1242
+        },
+        {
+          "path": "config.json",
+          "sha256": "d827779a72d27ae68cf878a6fc2e954542663fe21ca515d9f4783fc96be2d37e",
+          "bytes": 824
+        }
+      ],
+      "speed": {
+        "pairs": 100,
+        "batch_size": 32,
+        "repeats": 5,
+        "p50_ms": 277.394,
+        "p95_ms": 288.254
+      },
+      "quality": {
+        "ndcg10": 0.7826,
+        "wall_s": 17.13
+      },
+      "status": "measured"
+    },
+    {
+      "key": "bge-reranker-base",
+      "repo": "Xenova/bge-reranker-base",
+      "runtime": "onnx",
+      "revision": "280bcc27a84e0b898c251e06fddb25171bd9b101",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "sha256": "dd98f3e67837d23210a6b7550c08cced4f61845b940ac45be3565840a10f3244",
+          "bytes": 279301077
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "48564c5c7d3fa64d85d95e65414a542385f88b0f128fd8d4163fd7a57f2be05c",
+          "bytes": 17098079
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b",
+          "bytes": 443
+        },
+        {
+          "path": "config.json",
+          "sha256": "b6575b9d5be20d6747417c8e20c5a0db1636356e0b6d422d7244c628423c4d4c",
+          "bytes": 782
+        }
+      ],
+      "speed": {
+        "pairs": 100,
+        "batch_size": 32,
+        "repeats": 5,
+        "p50_ms": 1520.232,
+        "p95_ms": 3449.423
+      },
+      "quality": {
+        "ndcg10": 0.7908,
+        "wall_s": 73.12
+      },
+      "status": "measured"
+    }
+  ],
+  "baselines": {
+    "tfidf": {
+      "classifier": {
+        "macro_f1": 0.8547,
+        "nearest_centroid_macro_f1": 0.6905
+      },
+      "clustering": {
+        "ari": 0.1503,
+        "nmi": 0.1645
+      },
+      "sts_b_dev": {
+        "spearman": 0.7554
+      },
+      "wall_s": 9.8
+    }
+  },
+  "first_stage": {
+    "key": "all-MiniLM-L6-v2",
+    "ndcg10": 0.764,
+    "wall_s": 27.37
+  },
+  "breadbowl": {
+    "status": "not requested (pass --include-breadbowl with the extra installed)",
+    "imported": false,
+    "repo": "dotproductx/breadbowl-embed-v1.3",
+    "revision": "v1.3.0"
+  },
+  "decision": {
+    "default_embedder": "all-MiniLM-L6-v2",
+    "default_embedder_reason": "default kept: no candidate beat all-MiniLM-L6-v2 by more than 0.02 on macro-F1, ARI and Spearman",
+    "reranker": "bge-reranker-base",
+    "reranker_reason": "highest NDCG@10 (0.7908 vs unreranked 0.7640)",
+    "node_runtime": "onnx",
+    "node_rejects_runtime": [
+      "breadbowl"
+    ],
+    "best_onnx_quality": {
+      "macro_f1": 0.8978,
+      "ari": 0.6247,
+      "spearman": 0.8944
+    }
+  },
+  "timing": {
+    "download_s": 2.38,
+    "compute_s": 393.15,
+    "total_s": 396.22,
+    "compute_limit_s": 600.0,
+    "within_limit": true
+  }
+}
