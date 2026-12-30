@@ -203,7 +203,7 @@ Details, options, and curl examples: [docs/http-service.md](docs/http-service.md
 
 Open work: [issues](https://github.com/jose-compu/logosdb/issues?q=is%3Aissue+is%3Aopen).
 
-Shipped milestone notes: [docs/release-milestones.md](docs/release-milestones.md).
+Shipped milestone notes: [docs/release-milestones.md](docs/release-milestones.md). Classical ML and the path to 2.0.0: [docs/roadmap-2.0.md](docs/roadmap-2.0.md).
 
 ## Documentation
 
