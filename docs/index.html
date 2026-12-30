@@ -33,7 +33,7 @@
       <div class="container hero-grid">
         <div>
           <p class="section-label">Semantic memory</p>
-          <p class="version-badge">1.15.0</p>
+          <p class="version-badge">1.16.0</p>
           <h1>
             <span class="word-cyan">Semantic.</span>
             <span class="word-blue">Fast.</span>
@@ -144,9 +144,9 @@
       <div class="container">
         <span class="section-label">Features</span>
         <!-- RELEASE_HEADLINE_START -->
-<h2>1.15.0 - HTTP data plane: Pinecone-like REST over VectorClient</h2>
+<h2>1.16.0 - logos-ml 0.1.0: workspace, pinned ONNX embedder, envelopes, keymap and lock</h2>
         <p class="section-intro">
-          Adds <code>logosdb-http</code> (#124), an optional HTTP server in the Python package with <code>POST /vectors/upsert</code>, <code>/query</code>, <code>/vectors/fetch</code>, <code>/vectors/delete</code>, <code>GET /describe</code>, and an OpenAPI document. Namespaces are isolated. It binds to 127.0.0.1 by default and refuses a non-loopback bind without an API key. Also adds benchmark gate tooling (#199) that fails on a recall@10 drop above 0.01 or a 25% slowdown. A top-10 query over loopback HTTP takes 0.574 ms median vs 0.090 ms in process (5,000 x 128).
+          Adds <code>logos-ml</code> 0.1.0 (#173), a Node ESM library in this repository: a workspace with a realpath jail and an exclusive <code>flock</code>, a <code>manifest.json</code> that pins the Hub revision and sha256 of every model file, an ONNX embedder over Transformers.js (MiniLM by default), JSON envelopes with an 8 KiB default cap, and a durable JSON keymap. Adds the model gate (#200), which keeps MiniLM as the default because bge-small-en-v1.5 gained 0.0189 ARI, under the 0.02 margin. The Node addon adds <code>lockFile(path)</code>. <code>logos-ml</code> is in the repository and not on npm yet.
         </p>
 
         <table class="pkg-table" aria-label="Published package versions">
@@ -154,14 +154,14 @@
             <tr><th>Package</th><th>Version</th><th>Registry</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>logosdb</code></td><td><strong>1.15.0</strong></td><td>PyPI, npm</td></tr>
-            <tr><td><code>logosdb-mcp-server</code></td><td><strong>1.4.15</strong></td><td>npm (<code>^1.15.0</code>)</td></tr>
+            <tr><td><code>logosdb</code></td><td><strong>1.16.0</strong></td><td>PyPI, npm</td></tr>
+            <tr><td><code>logosdb-mcp-server</code></td><td><strong>1.4.16</strong></td><td>npm (<code>^1.16.0</code>)</td></tr>
             <tr><td><code>n8n-nodes-logosdb</code></td><td>1.0.3</td><td>npm (unchanged)</td></tr>
           </tbody>
         </table>
 
-        <a class="release-banner" href="https://github.com/jose-compu/logosdb/releases/tag/v1.15.0" target="_blank" rel="noopener">
-          <img src="https://github.com/jose-compu/logosdb/releases/download/v1.15.0/linkedin-v1.15.0.png" alt="LogosDB 1.15.0 release" width="1200" height="675" loading="lazy" />
+        <a class="release-banner" href="https://github.com/jose-compu/logosdb/releases/tag/v1.16.0" target="_blank" rel="noopener">
+          <img src="https://github.com/jose-compu/logosdb/releases/download/v1.16.0/linkedin-v1.16.0.png" alt="LogosDB 1.16.0 release" width="1200" height="675" loading="lazy" />
         </a>
         <!-- RELEASE_HEADLINE_END -->
 
@@ -209,7 +209,7 @@
           </article>
           <article class="feature-card purple">
             <h3>MCP &amp; n8n</h3>
-            <p><code>logosdb-mcp-server@1.4.15</code> depends on <code>logosdb@^1.15.0</code>. <code>n8n-nodes-logosdb@1.0.3</code> unchanged.</p>
+            <p><code>logosdb-mcp-server@1.4.16</code> depends on <code>logosdb@^1.16.0</code>. <code>n8n-nodes-logosdb@1.0.3</code> unchanged.</p>
           </article>
         </div>
       </div>
@@ -229,7 +229,7 @@
             <div class="badge-icon">🧩</div>
             <div>
               <h3>MCP server — Claude Code</h3>
-              <p><code>logosdb-mcp-server@1.4.15</code> indexes files, persists knowledge across sessions, and runs semantic search over stdio. Local Transformers.js embeddings by default. Launch with <code>npx -y logosdb-mcp-server --path ./.logosdb</code>.</p>
+              <p><code>logosdb-mcp-server@1.4.16</code> indexes files, persists knowledge across sessions, and runs semantic search over stdio. Local Transformers.js embeddings by default. Launch with <code>npx -y logosdb-mcp-server --path ./.logosdb</code>.</p>
             </div>
           </article>
           <article class="integration-card">
@@ -342,7 +342,7 @@ db.close();</code></pre>
         <a href="https://www.npmjs.com/package/logosdb-mcp-server">MCP server</a>
         <a href="https://github.com/jose-compu/logosdb/blob/main/LICENSE">MIT License</a>
       </div>
-      <p class="footer-copy">LogosDB 1.15.0 · MCP 1.4.15 · n8n 1.0.3 · Jose (<a href="https://github.com/jose-compu">@jose-compu</a>)</p>
+      <p class="footer-copy">LogosDB 1.16.0 · MCP 1.4.16 · n8n 1.0.3 · Jose (<a href="https://github.com/jose-compu">@jose-compu</a>)</p>
     </div>
   </footer>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
