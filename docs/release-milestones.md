@@ -122,3 +122,8 @@ As of **1.0.0**, the project commits to stable semver for the public C API and s
 
   * [#124](https://github.com/jose-compu/logosdb/issues/124) - `logosdb-http`: Pinecone-like upsert, query, fetch, delete and describe over `VectorClient` with OpenAPI, namespace isolation, a 127.0.0.1 default bind, and an API key required for non-loopback binds (Python). See `docs/http-service.md`.
   * [#199](https://github.com/jose-compu/logosdb/issues/199) - Benchmark gate tooling: `scripts/bench_compare.py` and `benchmarks/core/bench_thresholds.json` fail on a recall@10 drop above 0.01 or a slowdown above 25% against a CI baseline.
+
+### **SHIPPED** 1.16.0 (2026-12-30) - minor - logos-ml 0.1.0 and model gate
+
+  * [#173](https://github.com/jose-compu/logosdb/issues/173) - `logos-ml` 0.1.0 (Node ESM, in `logos-ml/`): workspace realpath jail and `flock` on `workspace.lock`, `manifest.json` pinning Hub revision and sha256, ONNX embedder (MiniLM default), JSON envelopes (8 KiB default cap), durable JSON keymap with a high-water scan. Node addon adds `lockFile(path)`.
+  * [#200](https://github.com/jose-compu/logosdb/issues/200) - Model gate `logos-ml/bench/model_gate.py` and its CPU result `logos-ml/bench/model-gate.json`. MiniLM stays the default; BreadBowl is opt-in and measured only.

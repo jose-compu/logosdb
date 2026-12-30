@@ -6,9 +6,9 @@ We release security fixes for the latest minor of 1.x.
 
 | Version | Supported          |
 |---------| ------------------ |
+| 1.16.x  | :white_check_mark: |
 | 1.15.x  | :white_check_mark: |
-| 1.14.x  | :white_check_mark: |
-| < 1.14  | :x:                |
+| < 1.15  | :x:                |
 
 ## Reporting a Vulnerability
 

@@ -1,6 +1,6 @@
 [![LogosDB MCP server](https://mcprush.com/badge/logosdb-mcp/card.svg)](https://mcprush.com/to/logosdb-mcp?ref=badge)
 
-[![LogosDB v1.15.0 release banner](assets/banners/linkedin-v1.15.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.15.0)
+[![LogosDB v1.16.0 release banner](assets/banners/linkedin-v1.16.0.png)](https://github.com/jose-compu/logosdb/releases/tag/v1.16.0)
 
 [![CI](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jose-compu/logosdb/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/logosdb.svg)](https://pypi.org/project/logosdb/)
@@ -8,13 +8,13 @@
 
 LogosDB is an embedded vector database for agent memory and RAG. The C++ core stores vectors in mmap-backed files and searches them with HNSW (hnswlib). Python and Node bindings wrap the same on-disk format. The [`logosdb-mcp-server`](mcp/README.md) package adds a local MCP server for Claude Code, Codex, and other MCP clients.
 
-## Packages (release 1.15.0)
+## Packages (release 1.16.0)
 
 | Package | Version | Install |
 |---------|---------|---------|
-| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.15.0 | `pip install logosdb==1.15.0` |
-| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.15.0 | `npm install logosdb@1.15.0` |
-| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.15 | `npm install logosdb-mcp-server@1.4.15` |
+| [logosdb](https://pypi.org/project/logosdb/) (Python / PyPI) | 1.16.0 | `pip install logosdb==1.16.0` |
+| [logosdb](https://www.npmjs.com/package/logosdb) (Node.js) | 1.16.0 | `npm install logosdb@1.16.0` |
+| [logosdb-mcp-server](https://www.npmjs.com/package/logosdb-mcp-server) | 1.4.16 | `npm install logosdb-mcp-server@1.4.16` |
 | [n8n-nodes-logosdb](https://www.npmjs.com/package/n8n-nodes-logosdb) | 1.1.0 | `npm install n8n-nodes-logosdb@1.1.0` |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build the C++ library from source.
@@ -49,6 +49,7 @@ npm install logosdb @langchain/core
 - Thread-safe API on one open handle; single-writer per database directory.
 - LangChain, LlamaIndex, and other Python adapters; MCP tools for index/search over project files.
 - Optional Pinecone-like HTTP data plane (`logosdb-http`): upsert, query, fetch, delete, describe, OpenAPI; localhost by default, API key for remote binds (1.15.0).
+- `lockFile(path)` in the Node addon: non-blocking exclusive file lock (`flock` / `LockFileEx`), used by logos-ml for its workspace lock (1.16.0).
 
 Local embeddings for examples and the MCP server use **MiniLM** (`sentence-transformers/all-MiniLM-L6-v2` in Python, `Xenova/all-MiniLM-L6-v2` in Node unless `TRANSFORMERS_MODEL` is set). **BreadBowl-Embed** is optional, Python only. See [docs/breadbowl-embed.md](docs/breadbowl-embed.md).
 
@@ -150,7 +151,7 @@ Details: [nodejs/README.md](nodejs/README.md).
 [`logosdb-mcp-server`](mcp/README.md) indexes files and text into namespaced databases on disk. Configure `.claude/mcp.json` (this repo ships an example) or run:
 
 ```bash
-npm install logosdb-mcp-server@1.4.15
+npm install logosdb-mcp-server@1.4.16
 ```
 
 Setup, tools, chunking, and embedding providers are documented in [mcp/README.md](mcp/README.md). Codex users: [plugins/codex-semantic-memory](plugins/codex-semantic-memory/README.md).
@@ -175,6 +176,10 @@ Details, options, and curl examples: [docs/http-service.md](docs/http-service.md
 [`logos-ml/`](logos-ml/README.md) is the classical-ML layer on LogosDB (Node ESM). 0.1.0 ships the workspace, a manifest that pins the model by Hub revision and sha256, an ONNX embedder (MiniLM by default), JSON envelopes, a JSON keymap and a workspace lock. The model gate (`logos-ml/bench/model_gate.py`) measured the ONNX candidates on CPU and kept MiniLM as the default. BreadBowl-Embed stays opt-in and Python only. logos-ml is not on npm yet.
 
 ## Roadmap
+
+### **SHIPPED** [1.16.0](https://github.com/jose-compu/logosdb/releases/tag/v1.16.0) - minor - logos-ml 0.1.0 and model gate
+
+  * [#173](https://github.com/jose-compu/logosdb/issues/173) `logos-ml` 0.1.0 workspace, pinned ONNX embedder, envelopes, keymap and lock; [#200](https://github.com/jose-compu/logosdb/issues/200) model gate (MiniLM stays default, BreadBowl opt-in). `logosdb-mcp-server` **1.4.16**, Codex plugin **0.3.9**.
 
 ### **SHIPPED** [1.15.0](https://github.com/jose-compu/logosdb/releases/tag/v1.15.0) - minor - HTTP data plane and benchmark gate
 
