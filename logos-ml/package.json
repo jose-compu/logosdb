@@ -32,7 +32,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "logosdb": "^1.15.0"
+    "logosdb": "^1.16.0"
   },
   "peerDependencies": {
     "@huggingface/transformers": "^4.4.0"

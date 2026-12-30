@@ -1,0 +1,34 @@
+{
+  "core_version": "1.16.0",
+  "mcp_version": "1.4.16",
+  "n8n_version": "1.1.0",
+  "date": "2026-12-30",
+  "prev_tag": "v1.15.0",
+  "release_kind": "Minor",
+  "issue": [
+    173,
+    200
+  ],
+  "issue_title": "logos-ml 0.1.0 and model gate",
+  "title": "logos-ml 0.1.0: workspace, pinned ONNX embedder, envelopes, keymap and lock, plus the model gate",
+  "change_summary": "Adds `logos-ml` 0.1.0 (#173) in `logos-ml/`, a Node ESM library on LogosDB: a workspace with a realpath jail and an exclusive `flock` on `workspace.lock`, a `manifest.json` that pins the Hub revision and sha256 of every model file (open fails on a mismatch and rejects `runtime: \"breadbowl\"`), an ONNX embedder over Transformers.js with local files only (MiniLM by default, q8, batches of 32, mean pool, L2 normalize), JSON envelopes with an 8 KiB default cap, and a durable JSON keymap with a high-water scan. Adds the model gate (#200): `logos-ml/bench/model_gate.py` writes `logos-ml/bench/model-gate.json` on CPU. MiniLM stays the default (bge-small-en-v1.5 gained 0.0189 ARI, under the 0.02 margin); BreadBowl is imported only with `--include-breadbowl`. Adds `lockFile(path)` to the Node addon. On 8 CPU threads, MiniLM embeds 64 sentences at 574.6 sentences/s in batches of 32, and the gate finished in 393 s.",
+  "bindings_note": "Node.js addon adds `lockFile(path)` (additive). C/C++ and Python APIs and the on-disk format are unchanged. logos-ml 0.1.0 ships in the repository and is not on npm yet. logosdb-mcp-server 1.4.16 depends on logosdb ^1.16.0. Codex plugin 0.3.9.",
+  "tagline": "Embedded vector DB for AI agents and RAG",
+  "release_tagline": "The first logos-ml layer, with a measured default model.",
+  "highlights": [
+    {
+      "name": "logos-ml workspace",
+      "desc": "Pinned model, envelopes, keymap and a lock."
+    },
+    {
+      "name": "Model gate",
+      "desc": "MiniLM stays default; BreadBowl is opt-in."
+    },
+    {
+      "name": "lockFile()",
+      "desc": "Exclusive file lock from the Node addon."
+    }
+  ],
+  "install": "pip install logosdb   ·   npm i logosdb",
+  "github": "github.com/jose-compu/logosdb"
+}

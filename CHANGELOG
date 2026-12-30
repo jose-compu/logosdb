@@ -1,11 +1,17 @@
 logosdb change log
 ==================
 
-1.1.0  (2026-12-28) - `n8n-nodes-logosdb` only
----------------------------------------------
+1.16.0  (2026-12-30) - core / PyPI / npm `logosdb`
+--------------------------------------------------
 
-  * **n8n-nodes-logosdb 1.1.0:** depends on `logosdb` **^1.14.0**. Adds replace,
-    experimental external key operations, and experimental payload operations and search filters.
+  * **#173, #200 - logos-ml 0.1.0 and model gate.** Adds `logos-ml` 0.1.0 (#173) in `logos-ml/`, a Node ESM library on LogosDB: a workspace with a realpath jail and an exclusive `flock` on `workspace.lock`, a `manifest.json` that pins the Hub revision and sha256 of every model file (open fails on a mismatch and rejects `runtime: "breadbowl"`), an ONNX embedder over Transformers.js with local files only (MiniLM by default, q8, batches of 32, mean pool, L2 normalize), JSON envelopes with an 8 KiB default cap, and a durable JSON keymap with a high-water scan. Adds the model gate (#200): `logos-ml/bench/model_gate.py` writes `logos-ml/bench/model-gate.json` on CPU. MiniLM stays the default (bge-small-en-v1.5 gained 0.0189 ARI, under the 0.02 margin); BreadBowl is imported only with `--include-breadbowl`. On 8 CPU threads, MiniLM embeds 64 sentences at 574.6 sentences/s in batches of 32, and the gate finished in 393 s.
+    Node.js addon adds `lockFile(path)` (additive). C/C++ and Python APIs and the on-disk format are unchanged. logos-ml 0.1.0 ships in the repository and is not on npm yet. `logosdb-mcp-server` 1.4.16 depends on `logosdb` ^1.16.0. Codex plugin 0.3.9.
+  * Ships with `logosdb-mcp-server` **1.4.16** (depends on `logosdb` ^1.16.0).
+
+1.4.16  (2026-12-30) - `logosdb-mcp-server` only
+------------------------------------------------
+
+  * Depend on `logosdb` **^1.16.0** (npm publish workflow in `.github/workflows/publish.yml`).
 
 1.15.0  (2026-12-29) - core / PyPI / npm `logosdb`
 --------------------------------------------------
@@ -18,6 +24,12 @@ logosdb change log
 ------------------------------------------------
 
   * Depend on `logosdb` **^1.15.0** (npm publish workflow in `.github/workflows/publish.yml`).
+
+1.1.0  (2026-12-28) - `n8n-nodes-logosdb` only
+---------------------------------------------
+
+  * **n8n-nodes-logosdb 1.1.0:** depends on `logosdb` **^1.14.0**. Adds replace,
+    experimental external key operations, and experimental payload operations and search filters.
 
 1.14.0  (2026-12-28) - core / PyPI / npm `logosdb`
 --------------------------------------------------

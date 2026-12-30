@@ -1,0 +1,18 @@
+version: "1.16.0"
+title: "logos-ml 0.1.0"
+date: "2026-12-30"
+tagline: "Embedded vector DB for AI agents and RAG"
+release_tagline: "The first logos-ml layer, with a measured default model."
+highlights:
+  - name: "logos-ml workspace"
+    desc: "Pinned model, envelopes, keymap and a lock."
+  - name: "Model gate"
+    desc: "MiniLM stays default; BreadBowl is opt-in."
+  - name: "lockFile()"
+    desc: "Exclusive file lock from the Node addon."
+packages:
+  - { label: "PyPI logosdb", version: "1.16.0" }
+  - { label: "npm logosdb", version: "1.16.0" }
+  - { label: "npm logosdb-mcp-server", version: "1.4.16" }
+install: "pip install logosdb   ·   npm i logosdb"
+github: "github.com/jose-compu/logosdb"
