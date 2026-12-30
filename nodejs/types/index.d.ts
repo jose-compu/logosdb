@@ -360,3 +360,19 @@ export function normalizeL2(embedding: number[]): number[];
 
 /** Copy live rows from src into empty dst (drops tombstones). */
 export function compact(src: string, dst: string): void;
+
+/** Exclusive advisory lock on one file, held until release() or process exit. */
+export interface FileLock {
+  /** Path passed to lockFile(). */
+  readonly path: string;
+  /** False after release(). */
+  readonly held: boolean;
+  /** Drop the lock. Safe to call twice. */
+  release(): void;
+}
+
+/**
+ * Take a non-blocking exclusive lock on `path` (POSIX flock, Windows LockFileEx).
+ * Creates the file when missing. Throws when another holder has it.
+ */
+export function lockFile(path: string): FileLock;

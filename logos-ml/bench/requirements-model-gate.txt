@@ -1,0 +1,9 @@
+# Model gate (logos-ml/bench/model_gate.py). CPU only. BreadBowl is not listed on purpose:
+# it is an opt-in extra (Python 3.12+) that you install yourself before --include-breadbowl.
+onnxruntime>=1.17
+tokenizers>=0.15,<1
+huggingface_hub>=0.20
+numpy>=1.22
+scipy>=1.9
+scikit-learn>=1.2
+pyarrow>=12

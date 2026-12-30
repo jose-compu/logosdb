@@ -126,6 +126,10 @@ optional `
 
 Module-level helper (not a method on `DB`). Copies **live** rows from `src` into an empty `dst` directory and drops tombstones. Close any open handles on `src` first.
 
+### `lockFile(path)`
+
+Take a non-blocking exclusive lock on `path` (POSIX `flock`, Windows `LockFileEx`), creating the file when missing. Throws when another holder has it. Returns `{ path, held, release() }`; the lock also drops when the process exits. logos-ml uses it for `workspace.lock`.
+
 ### `db.close()`
 
 Close the database.

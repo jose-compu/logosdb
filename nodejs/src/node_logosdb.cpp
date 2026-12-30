@@ -4,6 +4,8 @@
  * Provides JavaScript bindings for the LogosDB C++ API.
  */
 
+#include "platform.h"
+
 #include <logosdb/logosdb.h>
 
 #include <napi.h>
@@ -2009,6 +2011,83 @@ class DBWrapper : public Napi::ObjectWrap<DBWrapper>
     }
 };
 
+// Advisory inter-process lock on a file (POSIX flock / Windows LockFileEx), non-blocking.
+// Used by libraries such as logos-ml to hold a workspace lock. Released by release(),
+// or when the object is garbage collected or the process exits.
+class FileLockWrapper : public Napi::ObjectWrap<FileLockWrapper>
+{
+  public:
+    static void Init(Napi::Env env, Napi::Object exports)
+    {
+        Napi::Function func =
+            DefineClass(env,
+                        "FileLock",
+                        {
+                            InstanceMethod("release", &FileLockWrapper::Release),
+                            InstanceAccessor("held", &FileLockWrapper::Held, nullptr),
+                            InstanceAccessor("path", &FileLockWrapper::Path, nullptr),
+                        });
+        exports.Set("FileLock", func);
+    }
+
+    FileLockWrapper(const Napi::CallbackInfo& info)
+        : Napi::ObjectWrap<FileLockWrapper>(info)
+    {
+        Napi::Env env = info.Env();
+        if (info.Length() < 1 || !info[0].IsString())
+        {
+            throw Napi::TypeError::New(env, "Expected new FileLock(path: string)");
+        }
+        path_ = info[0].As<Napi::String>().Utf8Value();
+        if (path_.empty() || path_.find('\0') != std::string::npos)
+        {
+            throw Napi::TypeError::New(env, "FileLock: path must be a non-empty string");
+        }
+        std::string err;
+        if (!logosdb::internal::platform::exclusive_file_lock_open(path_, lock_, err))
+        {
+            if (err.find("locked by another process") != std::string::npos)
+            {
+                err = "FileLock: " + path_ + " is locked by another holder";
+            }
+            throw Napi::Error::New(env, err);
+        }
+        held_ = true;
+    }
+
+    ~FileLockWrapper() override { ReleaseLock(); }
+
+  private:
+    void ReleaseLock()
+    {
+        if (held_)
+        {
+            logosdb::internal::platform::exclusive_file_lock_release(lock_);
+            held_ = false;
+        }
+    }
+
+    Napi::Value Release(const Napi::CallbackInfo& info)
+    {
+        ReleaseLock();
+        return info.Env().Undefined();
+    }
+
+    Napi::Value Held(const Napi::CallbackInfo& info)
+    {
+        return Napi::Boolean::New(info.Env(), held_);
+    }
+
+    Napi::Value Path(const Napi::CallbackInfo& info)
+    {
+        return Napi::String::New(info.Env(), path_);
+    }
+
+    std::string path_;
+    logosdb::internal::platform::ExclusiveFileLock lock_{};
+    bool held_ = false;
+};
+
 // Constants
 static void DefineConstants(Napi::Env env, Napi::Object exports)
 {
@@ -2048,6 +2127,7 @@ static Napi::Value Compact(const Napi::CallbackInfo& info)
 static Napi::Object Init(Napi::Env env, Napi::Object exports)
 {
     DBWrapper::Init(env, exports);
+    FileLockWrapper::Init(env, exports);
     DefineConstants(env, exports);
     exports.Set("compact", Napi::Function::New(env, Compact, "compact"));
     return exports;

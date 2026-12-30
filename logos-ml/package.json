@@ -1,0 +1,62 @@
+{
+  "name": "logos-ml",
+  "version": "0.1.0",
+  "description": "Classical ML on LogosDB: workspace, manifest, gated ONNX embedder, JSON envelopes, keymap and workspace lock (Node ESM).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "logos-ml": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "bench/model-gate.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "bench": "npm run build && node bench/embed-bench.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "logosdb": "^1.15.0"
+  },
+  "peerDependencies": {
+    "@huggingface/transformers": "^4.4.0"
+  },
+  "peerDependenciesMeta": {
+    "@huggingface/transformers": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.4.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jose-compu/logosdb.git",
+    "directory": "logos-ml"
+  },
+  "keywords": [
+    "logosdb",
+    "embeddings",
+    "onnx",
+    "machine-learning",
+    "vector-database"
+  ],
+  "license": "MIT"
+}
